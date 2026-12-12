@@ -36,10 +36,11 @@ Multi-tenant AI hotel operations SaaS for independent 10-30 room properties.
    .\.venv\Scripts\python.exe -m pytest -v
    .\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
    ```
-   In a second terminal, run the outbox publisher worker (or set `OUTBOX_INLINE_PUBLISH=true` in `.env` for single-process dev):
+   In a second terminal, run the Celery worker + beat scheduler (or the standalone outbox loop):
    ```powershell
    cd backend
-   .\.venv\Scripts\python.exe -m app.modules.realtime.publisher
+   .\.venv\Scripts\celery.exe -A app.workflows.celery_app worker --loglevel=info --pool=solo
+   .\.venv\Scripts\celery.exe -A app.workflows.celery_app beat --loglevel=info
    ```
    - Liveness: `http://localhost:8000/health`
    - Readiness (checks Postgres, `vector`, `btree_gist`, and Redis): `http://localhost:8000/health/ready`

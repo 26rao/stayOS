@@ -6,6 +6,7 @@ from app.core.config import get_settings
 from app.core.connections import check_dependencies
 from app.core.errors import register_error_handlers
 from app.modules.auth.router import router as auth_router
+from app.modules.automation.router import router as automation_router
 from app.modules.hotels.router import router as hotels_router
 from app.modules.operations.router import router as operations_router
 from app.modules.orders.router import router as orders_router
@@ -60,3 +61,4 @@ app.include_router(stays_router, prefix="/api/v1")
 app.include_router(orders_router, prefix="/api/v1")
 app.include_router(operations_router, prefix="/api/v1")
 app.include_router(realtime_router, prefix="/api/v1")
+app.include_router(automation_router, prefix="/api/v1")

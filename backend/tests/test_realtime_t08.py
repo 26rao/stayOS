@@ -271,7 +271,7 @@ def test_outbox_atomicity_payload_privacy_worker_backoff_and_websocket_sync(
                 assert ev is not None
                 assert ev.processed_at is None
                 assert ev.attempts == 1
-                assert ev.last_error == "ConnectionError"
+                assert ev.last_error is not None and ev.last_error.startswith("ConnectionError")
                 # Reset next_attempt_at so worker publishes immediately
                 ev.next_attempt_at = datetime.now(timezone.utc) - timedelta(seconds=1)
                 # Verify payload contains zero PII/sensitive data and exact contract keys

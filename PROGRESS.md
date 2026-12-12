@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T08 completed and verified.
-Next task: T09 — Automation worker.
+Status: T01–T09 completed and verified.
+Next task: T10 — Billing and checkout.
 
 ## Session log
 
@@ -169,5 +169,27 @@ Next task: T09 — Automation worker.
   - Fixed `session.flush()` placement in `reservations/service.py` and `orders/service.py` inside `try ... except IntegrityError` so concurrent `ExclusionViolation` / unique constraint conflicts always return `409`.
   - Verified short-lived DB check in WebSocket handlers so SQLAlchemy connections are released before opening long-lived `redis.asyncio` Pub/Sub streams.
 - Concepts learned: Transactional outbox pattern, Redis Pub/Sub (`redis.asyncio`), async WebSockets, exponential backoff reconnection + snapshot refetch, eventual consistency.
-- Next task: T09 — Automation worker.
+- Next task: T09 — Automation worker (completed below).
+
+### T09 — Automation worker
+- Task ID: T09
+- Status: done
+- Files changed:
+  - `README.md`, `backend/requirements.txt` (added `celery==5.7.0`, `kombu==5.7.0`, `billiard==4.3.2`, `amqp==5.4.2`, `vine==5.1.0`, `click-didyoumean`, `click-plugins`, `click-repl`, `prompt_toolkit`, `python-dateutil`, `six`, `tzlocal`, `wcwidth`)
+  - `backend/app/db/models.py`, `backend/app/main.py`
+  - `backend/alembic/versions/0008_add_notifications_and_failed_at.py`
+  - `backend/app/modules/realtime/models.py` (`failed_at`), `backend/app/modules/realtime/publisher.py` (SAVEPOINT + bounded `max_attempts` dead-lettering + `on_event` automation hook)
+  - `backend/app/modules/automation/__init__.py`, `backend/app/modules/automation/models.py`, `backend/app/modules/automation/email_adapter.py`, `backend/app/modules/automation/schemas.py`, `backend/app/modules/automation/service.py`, `backend/app/modules/automation/router.py`
+  - `backend/app/workflows/__init__.py`, `backend/app/workflows/celery_app.py`, `backend/app/workflows/tasks.py`
+  - `backend/tests/conftest.py`, `backend/tests/test_db_t02.py`, `backend/tests/test_realtime_t08.py`, `backend/tests/test_automation_t09.py`
+  - `frontend/app/page.tsx`, `frontend/app/owner/automation/page.tsx`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `22 passed, 1 warning in 271.04s` (T09 verified Celery task & Beat schedule registration, Upstash `rediss://` TLS broker config, duplicate-event notification dedupe via unique `dedupe_key`, retry with backoff after simulated email failure, bounded dead-letter `failed_at` visibility + RBAC `403`/`404`, and controlled-clock scheduled jobs for overdue task escalation, daily low-stock alerts, and hotel-local arrival reminders; plus all T01–T08 tests).
+  - `backend\.venv\Scripts\alembic.exe upgrade head`: applied `0007 -> 0008, add notifications and failed_at` on dev `DATABASE_URL`.
+  - `cd frontend; npm run typecheck && npm run build`: exited `0` (all 11 routes including `/owner/automation`).
+- Decisions / blockers:
+  - Configured Celery `broker_use_ssl` and `redis_backend_use_ssl` with `ssl.CERT_REQUIRED` for Upstash `rediss://` TLS compatibility; verified live broker connection.
+  - Wrapped each outbox event processing in a SQLAlchemy `SAVEPOINT` (`begin_nested()`) so failed automation hooks roll back cleanly while recording `attempts`, `next_attempt_at`, and `failed_at` after `max_attempts`.
+- Concepts learned: At-least-once delivery, idempotency via unique `dedupe_key` (`ON CONFLICT DO NOTHING`), exponential backoff + dead-lettering, Celery worker/beat scheduling, controlled-clock testing.
+- Next task: T10 — Billing and checkout.
 

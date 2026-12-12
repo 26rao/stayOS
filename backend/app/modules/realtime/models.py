@@ -42,3 +42,6 @@ class OutboxEvent(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
         server_default=func.now(),
     )
     last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    failed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
