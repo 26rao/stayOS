@@ -21,6 +21,8 @@ from app.modules.operations.schemas import (
     StaffTaskListResponse,
     StaffTaskOut,
 )
+from app.modules.realtime.outbox import enqueue_outbox_event
+from app.modules.realtime.publisher import dispatch_inline_if_enabled
 from app.modules.stays.models import Stay
 
 PRIORITY_SLA_MINUTES: dict[str, int] = {
@@ -165,7 +167,17 @@ def create_guest_service_request(
         due_at=due_at,
     )
     session.add(task)
+    session.flush()
+    enqueue_outbox_event(
+        session,
+        hotel_id=hotel_id,
+        event_type="task.created",
+        entity_id=task.id,
+        stay_id=stay.id,
+        version=1,
+    )
     session.commit()
+    dispatch_inline_if_enabled(session)
     session.refresh(req)
     session.refresh(task)
     return _to_request_out(req, room_number=room_number, task=task)
@@ -331,12 +343,23 @@ def assign_staff_task(
     task.assigned_membership_id = target_id
     if task.status == "pending":
         task.status = "assigned"
+    stay_id: uuid.UUID | None = None
     if task.request_id is not None:
         req = session.get(ServiceRequest, task.request_id)
-        if req is not None and req.status == "open":
-            req.status = "assigned"
+        if req is not None:
+            stay_id = req.stay_id
+            if req.status == "open":
+                req.status = "assigned"
 
+    enqueue_outbox_event(
+        session,
+        hotel_id=hotel_id,
+        event_type="task.assigned",
+        entity_id=task.id,
+        stay_id=stay_id,
+    )
     session.commit()
+    dispatch_inline_if_enabled(session)
     session.refresh(task)
     return _to_task_out(task, room_number=room_number)
 
@@ -387,9 +410,11 @@ def transition_staff_task(
     elif target_status == "completed":
         task.completed_at = now_utc
 
+    stay_id: uuid.UUID | None = None
     if task.request_id is not None:
         req = session.get(ServiceRequest, task.request_id)
         if req is not None:
+            stay_id = req.stay_id
             req.status = target_status
 
     # Cleaning completion marks room ready if no blocking maintenance task is open.
@@ -412,6 +437,14 @@ def transition_staff_task(
             if blocking_maint is None:
                 room.operational_status = "ready"
 
+    enqueue_outbox_event(
+        session,
+        hotel_id=hotel_id,
+        event_type="task.transitioned",
+        entity_id=task.id,
+        stay_id=stay_id,
+    )
     session.commit()
+    dispatch_inline_if_enabled(session)
     session.refresh(task)
     return _to_task_out(task, room_number=room_number)

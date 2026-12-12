@@ -49,6 +49,7 @@ class Settings(BaseModel):
     redis_url: str = Field(default="")
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=5, ge=0, le=50)
+    outbox_inline_publish: bool = Field(default=False)
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     frontend_base_url: str = Field(default="http://localhost:3000")
     supabase_url: str = Field(default="")
@@ -100,6 +101,7 @@ def get_settings() -> Settings:
         redis_url=os.getenv("REDIS_URL", ""),
         db_pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
         db_max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "5")),
+        outbox_inline_publish=os.getenv("OUTBOX_INLINE_PUBLISH", "false").strip().lower() == "true",
         cors_origins=origins,
         frontend_base_url=os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").strip().rstrip("/"),
         supabase_url=os.getenv("SUPABASE_URL", ""),

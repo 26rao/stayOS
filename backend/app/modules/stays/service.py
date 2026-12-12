@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.modules.hotels.models import Hotel, Room
+from app.modules.realtime.outbox import enqueue_outbox_event
+from app.modules.realtime.publisher import dispatch_inline_if_enabled
 from app.modules.reservations.models import Guest, Reservation
 from app.modules.stays.models import GuestSession, Stay
 from app.modules.stays.schemas import (
@@ -102,7 +104,16 @@ def check_in_reservation(
         checked_in_at=now_utc,
     )
     session.add(stay)
+    session.flush()
+    enqueue_outbox_event(
+        session,
+        hotel_id=hotel_id,
+        event_type="reservation.checked_in",
+        entity_id=reservation.id,
+        stay_id=stay.id,
+    )
     session.commit()
+    dispatch_inline_if_enabled(session)
     session.refresh(stay)
 
     return StayOut(

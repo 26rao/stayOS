@@ -10,6 +10,7 @@ import {
   clearStoredToken,
   getStoredToken,
 } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface Hotel {
   id: string;
@@ -75,6 +76,19 @@ export default function StaffReservationsPage() {
     },
     [],
   );
+
+  const syncReservations = useCallback(async () => {
+    if (selectedHotelId) {
+      await loadReservations(selectedHotelId, statusFilter);
+    }
+  }, [loadReservations, selectedHotelId, statusFilter]);
+
+  const realtimeStatus = useRealtimeSync({
+    path: selectedHotelId ? `/api/v1/ws/hotels/${selectedHotelId}` : null,
+    token: getStoredToken(),
+    enabled: Boolean(selectedHotelId),
+    onSync: syncReservations,
+  });
 
   useEffect(() => {
     if (!getStoredToken()) {
@@ -213,6 +227,9 @@ export default function StaffReservationsPage() {
           <h1 className="text-2xl font-semibold tracking-tight">
             Reception Reservations &amp; Check-In
           </h1>
+          {realtimeStatus !== "idle" && (
+            <p className="text-xs text-slate-500">Sync: {realtimeStatus}</p>
+          )}
         </div>
         <div className="flex gap-2">
           <Link

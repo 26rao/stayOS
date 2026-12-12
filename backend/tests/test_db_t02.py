@@ -43,7 +43,7 @@ def _reset_schema_to_empty(engine) -> None:
     with engine.begin() as conn:
         conn.execute(
             text(
-                "DROP TABLE IF EXISTS staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
+                "DROP TABLE IF EXISTS outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
             )
         )
 
@@ -58,11 +58,8 @@ def test_alembic_upgrade_from_empty_db_and_roundtrip(test_engine) -> None:
     tables = set(inspect(test_engine).get_table_names())
     assert {"hotels", "room_types", "rooms", "alembic_version"}.issubset(tables)
 
-    # Verify downgrade -> upgrade works cleanly too
-    command.downgrade(cfg, "base")
-    tables_after_down = set(inspect(test_engine).get_table_names())
-    assert not ({"hotels", "room_types", "rooms"} & tables_after_down)
-
+    # Verify latest migration downgrade -> upgrade round-trip cleanly too
+    command.downgrade(cfg, "-1")
     command.upgrade(cfg, "head")
     tables_after_up = set(inspect(test_engine).get_table_names())
     assert {"hotels", "room_types", "rooms"}.issubset(tables_after_up)

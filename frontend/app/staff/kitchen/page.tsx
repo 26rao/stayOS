@@ -10,6 +10,7 @@ import {
   clearStoredToken,
   getStoredToken,
 } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface Hotel {
   id: string;
@@ -78,6 +79,19 @@ export default function KitchenQueuePage() {
     );
     setOrders(res.items);
   }, []);
+
+  const syncKitchen = useCallback(async () => {
+    if (selectedHotelId) {
+      await loadOrders(selectedHotelId, statusFilter);
+    }
+  }, [loadOrders, selectedHotelId, statusFilter]);
+
+  const realtimeStatus = useRealtimeSync({
+    path: selectedHotelId ? `/api/v1/ws/hotels/${selectedHotelId}` : null,
+    token: getStoredToken(),
+    enabled: Boolean(selectedHotelId),
+    onSync: syncKitchen,
+  });
 
   useEffect(() => {
     if (!getStoredToken()) {
@@ -160,6 +174,9 @@ export default function KitchenQueuePage() {
           <h1 className="text-2xl font-semibold tracking-tight">
             Kitchen Order Queue
           </h1>
+          {realtimeStatus !== "idle" && (
+            <p className="text-xs text-slate-500">Sync: {realtimeStatus}</p>
+          )}
         </div>
         <Link
           href="/staff/reservations"

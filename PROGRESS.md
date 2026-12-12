@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T07 completed and verified.
-Next task: T08 — Real-time synchronization.
+Status: T01–T08 completed and verified.
+Next task: T09 — Automation worker.
 
 ## Session log
 
@@ -149,5 +149,25 @@ Next task: T08 — Real-time synchronization.
   - Fixed Alembic autogenerate constraint order in `0006` so `uq_memberships_id_hotel` is created before `staff_tasks` FK references it (and dropped after `staff_tasks` in `downgrade`).
   - Added libpq TCP keepalives + `pool_recycle=120` to prevent transient Supabase Session Pooler connection drops during long sessions.
 - Concepts learned: Service boundaries, deterministic scheduling (least-open-tasks + tie-break), cross-department RBAC, conditional state side-effects (cleaning completion vs blocking maintenance).
-- Next task: T08 — Real-time synchronization.
+- Next task: T08 — Real-time synchronization (completed below).
+
+### T08 — Real-time synchronization
+- Task ID: T08
+- Status: done
+- Files changed:
+  - `.env.example`, `README.md`, `backend/app/core/config.py`, `backend/app/db/models.py`, `backend/app/main.py`
+  - `backend/alembic/versions/0007_add_outbox_events.py`
+  - `backend/app/modules/realtime/__init__.py`, `backend/app/modules/realtime/models.py`, `backend/app/modules/realtime/outbox.py`, `backend/app/modules/realtime/publisher.py`, `backend/app/modules/realtime/router.py`
+  - `backend/app/modules/reservations/service.py`, `backend/app/modules/stays/service.py`, `backend/app/modules/orders/service.py`, `backend/app/modules/operations/service.py`
+  - `backend/tests/conftest.py`, `backend/tests/test_db_t02.py`, `backend/tests/test_realtime_t08.py`
+  - `frontend/lib/useRealtimeSync.ts`, `frontend/app/guest/page.tsx`, `frontend/app/staff/kitchen/page.tsx`, `frontend/app/staff/tasks/page.tsx`, `frontend/app/staff/reservations/page.tsx`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `19 passed, 1 warning in 352.64s` (T08 verified transactional outbox atomicity on commit/rollback, zero-PII `{event_id, type, entity_id, version, occurred_at}` payloads, worker publishing via `FOR UPDATE SKIP LOCKED` + simulated Redis failure backoff, authenticated WebSocket staff & guest endpoints, cross-tenant `4404` & unauthenticated `4401` rejections, two-session live updates without refresh, and reconnect snapshot refetch; plus all T01–T07 tests).
+  - `backend\.venv\Scripts\alembic.exe upgrade head`: applied `0006 -> 0007, add outbox events` on dev `DATABASE_URL`.
+  - `cd frontend; npm run typecheck && npm run build`: exited `0` (all 10 routes).
+- Decisions / blockers:
+  - Fixed `session.flush()` placement in `reservations/service.py` and `orders/service.py` inside `try ... except IntegrityError` so concurrent `ExclusionViolation` / unique constraint conflicts always return `409`.
+  - Verified short-lived DB check in WebSocket handlers so SQLAlchemy connections are released before opening long-lived `redis.asyncio` Pub/Sub streams.
+- Concepts learned: Transactional outbox pattern, Redis Pub/Sub (`redis.asyncio`), async WebSockets, exponential backoff reconnection + snapshot refetch, eventual consistency.
+- Next task: T09 — Automation worker.
 

@@ -30,11 +30,16 @@ Multi-tenant AI hotel operations SaaS for independent 10-30 room properties.
    .\.venv\Scripts\python.exe scripts/verify_cloud_infra.py
    ```
 
-4. Run backend unit tests and start the API:
+4. Run backend unit tests and start the API + outbox publisher worker:
    ```powershell
    cd backend
    .\.venv\Scripts\python.exe -m pytest -v
    .\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+   ```
+   In a second terminal, run the outbox publisher worker (or set `OUTBOX_INLINE_PUBLISH=true` in `.env` for single-process dev):
+   ```powershell
+   cd backend
+   .\.venv\Scripts\python.exe -m app.modules.realtime.publisher
    ```
    - Liveness: `http://localhost:8000/health`
    - Readiness (checks Postgres, `vector`, `btree_gist`, and Redis): `http://localhost:8000/health/ready`

@@ -9,6 +9,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.hotels.router import router as hotels_router
 from app.modules.operations.router import router as operations_router
 from app.modules.orders.router import router as orders_router
+from app.modules.realtime.router import router as realtime_router
 from app.modules.reservations.router import router as reservations_router
 from app.modules.stays.router import router as stays_router
 
@@ -58,3 +59,4 @@ app.include_router(reservations_router, prefix="/api/v1")
 app.include_router(stays_router, prefix="/api/v1")
 app.include_router(orders_router, prefix="/api/v1")
 app.include_router(operations_router, prefix="/api/v1")
+app.include_router(realtime_router, prefix="/api/v1")

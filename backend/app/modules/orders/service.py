@@ -28,6 +28,8 @@ from app.modules.orders.schemas import (
     OrderListResponse,
     OrderOut,
 )
+from app.modules.realtime.outbox import enqueue_outbox_event
+from app.modules.realtime.publisher import dispatch_inline_if_enabled
 from app.modules.reservations.models import Guest, Reservation
 from app.modules.stays.models import Stay
 
@@ -274,33 +276,42 @@ def place_guest_order(
         request_hash=req_hash if idem_key is not None else None,
     )
     session.add(order)
-    session.flush()
-
-    for mid, qty in sorted(aggregated.items(), key=lambda x: str(x[0])):
-        session.add(
-            OrderItem(
-                hotel_id=hotel_id,
-                order_id=order.id,
-                menu_item_id=mid,
-                quantity=qty,
-                unit_price_snapshot=menu_by_id[mid].price_paise,
-            )
-        )
-
-    for inv_id in sorted(required_by_inv.keys()):
-        needed = required_by_inv[inv_id]
-        locked_inv[inv_id].quantity -= needed
-        session.add(
-            InventoryMovement(
-                hotel_id=hotel_id,
-                item_id=inv_id,
-                delta=-needed,
-                reason="order_reserve",
-                source_id=order.id,
-            )
-        )
 
     try:
+        session.flush()
+
+        for mid, qty in sorted(aggregated.items(), key=lambda x: str(x[0])):
+            session.add(
+                OrderItem(
+                    hotel_id=hotel_id,
+                    order_id=order.id,
+                    menu_item_id=mid,
+                    quantity=qty,
+                    unit_price_snapshot=menu_by_id[mid].price_paise,
+                )
+            )
+
+        for inv_id in sorted(required_by_inv.keys()):
+            needed = required_by_inv[inv_id]
+            locked_inv[inv_id].quantity -= needed
+            session.add(
+                InventoryMovement(
+                    hotel_id=hotel_id,
+                    item_id=inv_id,
+                    delta=-needed,
+                    reason="order_reserve",
+                    source_id=order.id,
+                )
+            )
+
+        enqueue_outbox_event(
+            session,
+            hotel_id=hotel_id,
+            event_type="order.placed",
+            entity_id=order.id,
+            stay_id=stay_id,
+            version=1,
+        )
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -316,6 +327,7 @@ def place_guest_order(
                 return replayed, True
         raise AppError(409, "insufficient_stock", "Order could not be placed due to conflict") from exc
 
+    dispatch_inline_if_enabled(session)
     session.refresh(order)
     return _hydrate_orders(session, hotel_id=hotel_id, orders=[order])[0], False
 
@@ -428,6 +440,14 @@ def transition_order_status(
                     )
 
     order.status = target_status
+    enqueue_outbox_event(
+        session,
+        hotel_id=hotel_id,
+        event_type="order.transitioned",
+        entity_id=order.id,
+        stay_id=order.stay_id,
+    )
     session.commit()
+    dispatch_inline_if_enabled(session)
     session.refresh(order)
     return _hydrate_orders(session, hotel_id=hotel_id, orders=[order])[0]

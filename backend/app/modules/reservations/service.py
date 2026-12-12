@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.modules.hotels.models import Hotel, Room, RoomType
+from app.modules.realtime.outbox import enqueue_outbox_event
+from app.modules.realtime.publisher import dispatch_inline_if_enabled
 from app.modules.reservations.models import Guest, Reservation
 from app.modules.stays.models import Stay
 from app.modules.reservations.schemas import (
@@ -323,6 +325,14 @@ def create_public_reservation(
     session.add(reservation)
 
     try:
+        session.flush()
+        enqueue_outbox_event(
+            session,
+            hotel_id=hotel.id,
+            event_type="reservation.created",
+            entity_id=reservation.id,
+            version=1,
+        )
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -344,6 +354,7 @@ def create_public_reservation(
             409, "conflict", "Could not complete reservation due to conflict"
         ) from exc
 
+    dispatch_inline_if_enabled(session)
     session.refresh(reservation)
     return _to_public_out(reservation, hotel=hotel, room=room, room_type=room_type), False
 
@@ -448,6 +459,13 @@ def cancel_hotel_reservation(
         )
 
     reservation.status = "cancelled"
+    enqueue_outbox_event(
+        session,
+        hotel_id=hotel_id,
+        event_type="reservation.cancelled",
+        entity_id=reservation.id,
+    )
     session.commit()
+    dispatch_inline_if_enabled(session)
     session.refresh(reservation)
     return _to_staff_out(reservation, guest=guest, room=room, room_type=rt)

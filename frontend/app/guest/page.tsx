@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
-import { ApiError, clearGuestToken, guestFetch } from "@/lib/api";
+import { ApiError, clearGuestToken, getGuestToken, guestFetch } from "@/lib/api";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface GuestMe {
   stay_id: string;
@@ -78,6 +79,17 @@ export default function GuestHomePage() {
     );
     setRequests(res.items);
   }, []);
+
+  const syncGuestSnapshot = useCallback(async () => {
+    await Promise.all([loadOrders(), loadRequests()]);
+  }, [loadOrders, loadRequests]);
+
+  const realtimeStatus = useRealtimeSync({
+    path: "/api/v1/ws/guest",
+    token: getGuestToken(),
+    enabled: Boolean(guest),
+    onSync: syncGuestSnapshot,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -202,6 +214,9 @@ export default function GuestHomePage() {
           <h1 className="text-2xl font-semibold tracking-tight">
             {guest ? guest.hotel_name : "Your Stay"}
           </h1>
+          {realtimeStatus !== "idle" && (
+            <p className="text-xs text-slate-500">Sync: {realtimeStatus}</p>
+          )}
         </div>
         <button
           type="button"
