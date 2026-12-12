@@ -1,0 +1,153 @@
+# StayOS progress
+Status: T01–T07 completed and verified.
+Next task: T08 — Real-time synchronization.
+
+## Session log
+
+### T01 — Bootstrap (cloud-hosted Supabase + Upstash)
+- Task ID: T01
+- Status: done
+- Files changed: `.gitignore`, `.env.example`, `compose.yaml`, `README.md`, `backend/requirements.txt`, `backend/app/core/__init__.py`, `backend/app/core/config.py`, `backend/app/core/connections.py`, `backend/app/main.py`, `backend/scripts/verify_cloud_infra.py`, `backend/tests/test_health.py`, `frontend/*`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe scripts/verify_cloud_infra.py`: passed (`PostgreSQL 17.12`, extensions `{'btree_gist': 'public', 'vector': 'public'}`, `pgvector` cast OK, Upstash Redis `PING`/`SET`/`GET`/`DEL` + `Pub/Sub` OK).
+  - `TEST_DB` (`check_postgres_ready(normalized_test_database_url)`): `(True, ['btree_gist', 'vector'], None)`.
+  - `GET /health`: `200 {'status': 'ok'}`.
+  - `GET /health/ready`: `200 {'status': 'ready', 'postgres': 'ok', 'extensions': ['btree_gist', 'vector'], 'missing_extensions': [], 'redis': 'ok'}`.
+  - `frontend`: `npm run build` and `npm run typecheck` exited `0` (verified in prior T01 run).
+- Decisions / blockers:
+  - Using Supabase Session Pooler (`:5432`, `sslmode=require`) and Upstash Redis (`rediss://` TLS) instead of local Docker Desktop.
+- Concepts learned: Liveness vs readiness probes, TLS/SSL URL normalization, cloud Session Pooler vs Transaction Pooler behavior.
+- Next task: T02 (completed below).
+
+### T02 — Database infrastructure
+- Task ID: T02
+- Status: done
+- Files changed:
+  - `backend/requirements.txt` (added `alembic==1.20.1`, `Mako==1.4.3`, `MarkupSafe==3.0.4`)
+  - `backend/alembic.ini`
+  - `backend/alembic/env.py`
+  - `backend/alembic/script.py.mako`
+  - `backend/alembic/versions/0001_initial_hotels_room_types_rooms.py`
+  - `backend/app/db/__init__.py`
+  - `backend/app/db/base.py`
+  - `backend/app/db/session.py`
+  - `backend/app/db/seed.py`
+  - `backend/app/modules/__init__.py`
+  - `backend/app/modules/hotels/__init__.py`
+  - `backend/app/modules/hotels/models.py`
+  - `backend/tests/test_db_t02.py`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `9 passed, 1 warning in 45.06s` (3 T02 live tests on `TEST_DATABASE_URL`: empty-DB `alembic upgrade head` + `downgrade base` round-trip, double-seed idempotency `1/2/12` -> `0/0/0`, and 6 DB constraint/cross-tenant FK tests; plus 6 T01 unit tests).
+  - `backend\.venv\Scripts\alembic.exe upgrade head` (on dev `DATABASE_URL`): applied `0001`; `alembic current` reports `0001 (head)`.
+  - `backend\.venv\Scripts\python.exe -m app.db.seed` (on dev `DATABASE_URL`): first invocation hit a transient Supabase `OperationalError` (`server closed the connection unexpectedly` during initial dialect handshake); re-run created `{'hotels_created': 1, 'room_types_created': 2, 'rooms_created': 12}`, and subsequent run returned `{'hotels_created': 0, 'room_types_created': 0, 'rooms_created': 0}`.
+- Decisions / blockers:
+  - Enforced cross-tenant isolation at the schema level with composite unique `(id, hotel_id)` on `room_types` and composite FK `(type_id, hotel_id) -> room_types(id, hotel_id)` on `rooms`.
+  - Passed `database_url` via `config.attributes` in `alembic/env.py` to avoid `ConfigParser` `%` interpolation errors on URL-encoded passwords.
+- Concepts learned: DeclarativeBase naming conventions, SQLAlchemy 2 sync `sessionmaker` + FastAPI `get_db`, Alembic online migrations, composite FKs for multi-tenant isolation, idempotent seeding.
+- Next task: T03 — Authentication and tenancy (completed below).
+
+### T03 — Authentication and tenancy
+- Task ID: T03
+- Status: done
+- Files changed:
+  - `.env.example`
+  - `backend/requirements.txt` (added `PyJWT==2.15.1`, `cryptography==51.0.1`, `cffi==2.1.1`, `pycparser==3.12`)
+  - `backend/app/core/config.py`, `backend/app/core/errors.py`, `backend/app/main.py`
+  - `backend/app/db/seed.py` (controlled `--owner-user-id` / `SEED_OWNER_AUTH_USER_ID` owner onboarding)
+  - `backend/alembic/env.py`, `backend/alembic/versions/0002_add_memberships.py`
+  - `backend/app/modules/auth/__init__.py`, `backend/app/modules/auth/models.py`, `backend/app/modules/auth/jwt.py`, `backend/app/modules/auth/schemas.py`, `backend/app/modules/auth/service.py`, `backend/app/modules/auth/dependencies.py`, `backend/app/modules/auth/router.py`
+  - `backend/app/modules/hotels/schemas.py`, `backend/app/modules/hotels/service.py`, `backend/app/modules/hotels/router.py`
+  - `backend/tests/test_db_t02.py`, `backend/tests/test_auth_t03.py`
+  - `frontend/lib/api.ts`, `frontend/app/page.tsx`, `frontend/app/login/page.tsx`, `frontend/app/owner/rooms/page.tsx`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `12 passed, 1 warning in 108.38s` (JWT sig/exp/iss/aud/alg-confusion tests, 401 error envelope with `request_id`, staff role matrix, idempotent owner onboarding, cross-tenant 404 isolation, plus all T01 & T02 tests).
+  - `backend\.venv\Scripts\alembic.exe upgrade head`: applied `0001 -> 0002, add memberships` on dev `DATABASE_URL`.
+  - `cd frontend; npm run typecheck`: exited `0`.
+  - `cd frontend; npm run build`: exited `0` (routes `/`, `/_not-found`, `/login`, `/owner/rooms`).
+- Decisions / blockers:
+  - Separated asymmetric JWKS (`ES256`/`ES384`/`RS256`) from `HS256` verification to prevent algorithm-confusion attacks.
+  - Non-members receive `404` on `/api/v1/hotels/{hotel_id}/*` to avoid leaking existence of other tenants' hotel IDs, while in-tenant unauthorized roles receive `403`.
+- Concepts learned: Authentication (JWT signature/issuer/audience/expiry) vs authorization (RBAC + tenant membership), algorithm confusion defense, structured `{code, message, request_id}` errors, controlled onboarding.
+- Next task: T04 — Reservations (completed below).
+
+### T04 — Reservations
+- Task ID: T04
+- Status: done
+- Files changed:
+  - `backend/alembic/env.py`, `backend/alembic/versions/0003_add_guests_and_reservations.py`
+  - `backend/app/main.py`
+  - `backend/app/modules/reservations/__init__.py`, `backend/app/modules/reservations/models.py`, `backend/app/modules/reservations/schemas.py`, `backend/app/modules/reservations/service.py`, `backend/app/modules/reservations/router.py`
+  - `backend/tests/test_db_t02.py`, `backend/tests/test_auth_t03.py`, `backend/tests/test_reservations_t04.py`
+  - `frontend/app/page.tsx`, `frontend/app/booking/[slug]/page.tsx`, `frontend/app/staff/reservations/page.tsx`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `14 passed, 1 warning in 157.65s` (public availability capacity & `out_of_service` filtering, `Idempotency-Key` replay & payload mismatch `409`, overlapping `409` rejection, adjacent `[)` half-open acceptance, immutable `nightly_rate_snapshot`, `owner`/`reception` vs `kitchen` vs cross-tenant `404` cancel checks, `cancelled` freeing dates, and 2-connection `ThreadPoolExecutor` + `Barrier(2)` concurrency tests at both DB exclusion and service levels; plus all T01–T03 tests).
+  - `backend\.venv\Scripts\alembic.exe upgrade head`: applied `0002 -> 0003, add guests and reservations` on dev `DATABASE_URL`.
+  - `cd frontend; npm run typecheck`: exited `0`.
+  - `cd frontend; npm run build`: exited `0` (routes `/`, `/_not-found`, `/booking/[slug]`, `/login`, `/owner/rooms`, `/staff/reservations`).
+- Decisions / blockers:
+  - Enforced double-booking immunity in PostgreSQL via partial GiST `ExcludeConstraint` on `(room_id WITH =, daterange(arrival_date, departure_date, '[)') WITH &&) WHERE (status IN ('confirmed', 'checked_in'))`.
+  - Scoped idempotency via `(hotel_id, idempotency_key)` + SHA-256 `request_hash` to replay matching retries (`200`) and reject payload reuse (`409`).
+- Concepts learned: Race conditions, `READ COMMITTED` TOCTOU gaps, PostgreSQL `btree_gist` exclusion constraints, half-open intervals `[)`, idempotency keys, immutable price snapshots.
+- Next task: T05 — Check-in and QR guest sessions (completed below).
+
+### T05 — Check-in and QR guest sessions
+- Task ID: T05
+- Status: done
+- Files changed:
+  - `.env.example`, `backend/requirements.txt` (added `qrcode==8.2`), `backend/app/core/config.py`, `backend/app/main.py`
+  - `backend/alembic/env.py`, `backend/alembic/versions/0004_add_stays_and_guest_sessions.py`
+  - `backend/app/modules/reservations/schemas.py`, `backend/app/modules/reservations/service.py` (added `stay_id` to `ReservationOut`)
+  - `backend/app/modules/stays/__init__.py`, `backend/app/modules/stays/models.py`, `backend/app/modules/stays/schemas.py`, `backend/app/modules/stays/service.py`, `backend/app/modules/stays/dependencies.py`, `backend/app/modules/stays/router.py`
+  - `backend/tests/test_db_t02.py`, `backend/tests/test_auth_t03.py`, `backend/tests/test_reservations_t04.py`, `backend/tests/test_stays_t05.py`
+  - `frontend/lib/api.ts`, `frontend/app/page.tsx`, `frontend/app/staff/reservations/page.tsx`, `frontend/app/guest/access/page.tsx`, `frontend/app/guest/page.tsx`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `15 passed, 1 warning in 190.98s` (T05 test verified static room QR privacy, public access-info scope, check-in role/ready-room/date-window policies, double check-in 409, SHA-256 hashed exchange code & session token storage, single-use credential exchange + room mismatch rejection, cookie + bearer `/guest/me`, and expired/revoked/checked-out 401 rejection; plus all T01–T04 tests).
+  - `backend\.venv\Scripts\alembic.exe upgrade head`: applied `0003 -> 0004, add stays and guest_sessions` on dev `DATABASE_URL`.
+  - `cd frontend; npm run typecheck && npm run build`: exited `0` (routes `/`, `/_not-found`, `/booking/[slug]`, `/guest`, `/guest/access`, `/login`, `/owner/rooms`, `/staff/reservations`).
+- Decisions / blockers:
+  - Room QR embeds only static `/guest/access?hotel=<slug>&room=<number>` with zero secrets; reception issues a separate single-use credential that exchanges into an opaque session token (`HttpOnly` cookie + Bearer) stored only as SHA-256 hash.
+- Concepts learned: Two-phase credential exchange, hashed opaque tokens vs raw DB storage, static QR vs bearer credential separation, session expiry/revocation enforcement.
+- Next task: T06 — Room service (completed below).
+
+### T06 — Room service
+- Task ID: T06
+- Status: done
+- Files changed:
+  - `backend/app/core/connections.py` (`connect_timeout=15` for remote cloud DB handshakes)
+  - `backend/app/db/models.py`, `backend/app/db/seed.py` (added `seed_menu_and_inventory`), `backend/app/main.py`
+  - `backend/alembic/env.py`, `backend/alembic/versions/0005_add_menu_orders_inventory.py`
+  - `backend/app/modules/orders/__init__.py`, `backend/app/modules/orders/models.py`, `backend/app/modules/orders/schemas.py`, `backend/app/modules/orders/service.py`, `backend/app/modules/orders/router.py`
+  - `backend/tests/conftest.py`, `backend/tests/test_db_t02.py`, `backend/tests/test_auth_t03.py`, `backend/tests/test_reservations_t04.py`, `backend/tests/test_stays_t05.py`, `backend/tests/test_orders_t06.py`
+  - `frontend/app/page.tsx`, `frontend/app/guest/page.tsx`, `frontend/app/staff/kitchen/page.tsx`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\alembic.exe upgrade head`: applied `0004 -> 0005, add menu orders inventory` on dev `DATABASE_URL`.
+  - `backend\.venv\Scripts\python.exe -m app.db.seed` (twice on dev `DATABASE_URL`): first run created `{'inventory_created': 3, 'menu_items_created': 3, 'recipes_created': 3}`; second run returned `0/0/0`.
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `17 passed, 1 warning in 240.72s` (invalid qty 422, unavailable item 409, cross-tenant item 404, server-side pricing + immutable snapshot, insufficient stock rollback, idempotent retry + payload mismatch 409, kitchen state machine + 409 invalid transitions, pre-prep cancellation restoring stock once via unique movement constraint, and concurrent 2-connection `SELECT ... FOR UPDATE` stock locking; plus all T01–T05 tests).
+  - `cd frontend; npm run typecheck && npm run build`: exited `0` (9 routes including `/guest` and `/staff/kitchen`).
+- Decisions / blockers:
+  - Locked `inventory_items` rows with `ORDER BY id ASC FOR UPDATE` to prevent deadlocks and negative stock under concurrent orders.
+  - Added `backend/app/db/models.py` so standalone scripts (`seed.py`) always load all FK targets in `Base.metadata`.
+- Concepts learned: Pessimistic row locking (`SELECT ... FOR UPDATE`), deterministic lock ordering to avoid deadlocks, immutable price snapshots, movement-ledger idempotency (`uq_inv_movements_source_item_reason`), order state machines.
+- Next task: T07 — Housekeeping and maintenance (completed below).
+
+### T07 — Housekeeping and maintenance
+- Task ID: T07
+- Status: done
+- Files changed:
+  - `backend/app/core/connections.py` (`pool_recycle=120` + libpq TCP keepalives for cloud pooler stability)
+  - `backend/app/db/models.py`, `backend/app/main.py`
+  - `backend/app/modules/auth/models.py` (`uq_memberships_id_hotel`)
+  - `backend/alembic/versions/0006_add_service_requests_and_staff_tasks.py`
+  - `backend/app/modules/operations/__init__.py`, `backend/app/modules/operations/models.py`, `backend/app/modules/operations/schemas.py`, `backend/app/modules/operations/service.py`, `backend/app/modules/operations/router.py`
+  - `backend/tests/conftest.py`, `backend/tests/test_db_t02.py`, `backend/tests/test_operations_t07.py`
+  - `frontend/app/page.tsx`, `frontend/app/guest/page.tsx`, `frontend/app/staff/tasks/page.tsx`
+- Commands and actual test results:
+  - `backend\.venv\Scripts\python.exe -m pytest -v`: `18 passed, 1 warning in 344.12s` (T07 verified category-to-department routing, unassigned `pending` fallback when no staff exist, deterministic least-open-tasks tie-break scheduling, inactive staff exclusion, role/department isolation & cross-tenant 404, invalid state jumps 409, and cleaning completion marking room `ready` only when no blocking maintenance task is open; plus all T01–T06 tests).
+  - `backend\.venv\Scripts\alembic.exe upgrade head`: applied `0005 -> 0006, add service requests and staff tasks` on dev `DATABASE_URL`.
+  - `cd frontend; npm run typecheck && npm run build`: exited `0` (10 routes including `/guest` and `/staff/tasks`).
+- Decisions / blockers:
+  - Fixed Alembic autogenerate constraint order in `0006` so `uq_memberships_id_hotel` is created before `staff_tasks` FK references it (and dropped after `staff_tasks` in `downgrade`).
+  - Added libpq TCP keepalives + `pool_recycle=120` to prevent transient Supabase Session Pooler connection drops during long sessions.
+- Concepts learned: Service boundaries, deterministic scheduling (least-open-tasks + tie-break), cross-department RBAC, conditional state side-effects (cleaning completion vs blocking maintenance).
+- Next task: T08 — Real-time synchronization.
+

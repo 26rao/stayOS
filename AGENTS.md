@@ -1,0 +1,6 @@
+# StayOS coding agent instructions
+Read IMPLEMENTATION_PLAN.md and PROGRESS.md at the start of each session. Implement only the next requested task. Inspect relevant files, not the entire repository. Do not regenerate existing modules or change the stack without approval. Use small diffs and reuse existing patterns. Never invent test results, credentials or integrations. Never expose secrets or real guest data. Use synthetic fixtures.
+
+For each task: explain the concept and design in at most 150 words, identify files to change, implement, run targeted tests, report actual results and update PROGRESS.md. Explain one important tradeoff and give the learner two interview questions. Stop after the task; do not automatically start another. If blocked, record the exact error and minimal reproduction. Ask only for decisions that materially block progress. Avoid unnecessary dependencies, microservices, Kubernetes, fine-tuning and visual workflow builders.
+
+Security: enforce authorization and tenant scope server-side, validate inputs, use parameterized queries, verify payment webhooks, redact PII, treat retrieved text as untrusted, never allow arbitrary SQL or unrestricted agent tools. Never perform real payments or external messaging without explicit configuration and authorization.

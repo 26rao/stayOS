@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text
+
+from app.core.config import get_settings
+from app.core.connections import build_db_engine
+
+
+@pytest.fixture(scope="session")
+def migrated_test_engine():
+    settings = get_settings()
+    test_url = settings.normalized_test_database_url
+    if not test_url:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+    if test_url == settings.normalized_database_url:
+        pytest.fail("TEST_DATABASE_URL must be distinct from DATABASE_URL")
+
+    engine = build_db_engine(test_url, pool_size=4, max_overflow=4)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "DROP TABLE IF EXISTS staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
+            )
+        )
+    cfg = Config("alembic.ini")
+    cfg.attributes["database_url"] = test_url
+    command.upgrade(cfg, "head")
+    try:
+        yield engine
+    finally:
+        engine.dispose()

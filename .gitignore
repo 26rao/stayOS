@@ -1,0 +1,39 @@
+# Python & virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+frontend/next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+
+# Environment, credentials, keys & database dumps
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.sql
+*.dump
+*.bak
+*.sqlite
+*.db
+
+# OS / Logs
+.DS_Store
+Thumbs.db
+*.log

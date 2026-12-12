@@ -1,0 +1,60 @@
+from fastapi import FastAPI, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.config import get_settings
+from app.core.connections import check_dependencies
+from app.core.errors import register_error_handlers
+from app.modules.auth.router import router as auth_router
+from app.modules.hotels.router import router as hotels_router
+from app.modules.operations.router import router as operations_router
+from app.modules.orders.router import router as orders_router
+from app.modules.reservations.router import router as reservations_router
+from app.modules.stays.router import router as stays_router
+
+app = FastAPI(title="StayOS API")
+register_error_handlers(app)
+
+_settings = get_settings()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health", tags=["system"])
+def health() -> dict[str, str]:
+    """Shallow liveness check endpoint."""
+    return {"status": "ok"}
+
+
+@app.get("/health/ready", tags=["system"])
+def readiness() -> JSONResponse:
+    """Readiness check verifying Postgres (+ pgvector/btree_gist) and Redis connectivity."""
+    settings = get_settings()
+    dep = check_dependencies(
+        settings.normalized_database_url,
+        settings.normalized_redis_url,
+    )
+    payload: dict[str, object] = {
+        "status": "ready" if dep.ready else "not_ready",
+        "postgres": "ok" if dep.postgres_ok else dep.postgres_error or "error",
+        "extensions": dep.extensions,
+        "missing_extensions": dep.missing_extensions,
+        "redis": "ok" if dep.redis_ok else dep.redis_error or "error",
+    }
+    code = (
+        status.HTTP_200_OK if dep.ready else status.HTTP_503_SERVICE_UNAVAILABLE
+    )
+    return JSONResponse(status_code=code, content=payload)
+
+
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(hotels_router, prefix="/api/v1")
+app.include_router(reservations_router, prefix="/api/v1")
+app.include_router(stays_router, prefix="/api/v1")
+app.include_router(orders_router, prefix="/api/v1")
+app.include_router(operations_router, prefix="/api/v1")
