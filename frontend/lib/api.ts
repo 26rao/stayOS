@@ -61,6 +61,18 @@ export function clearGuestToken(): void {
   }
 }
 
+export function getCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const target = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(target)) {
+      return decodeURIComponent(trimmed.slice(target.length));
+    }
+  }
+  return null;
+}
+
 export async function guestFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -76,6 +88,16 @@ export async function guestFetch<T>(
   }
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
+  }
+  const method = (init.method || "GET").toUpperCase();
+  if (
+    ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
+    !headers.has("X-CSRF-Token")
+  ) {
+    const csrf = getCookie("stayos_csrf_token");
+    if (csrf) {
+      headers.set("X-CSRF-Token", csrf);
+    }
   }
 
   const res = await fetch(`${getApiBaseUrl()}${path}`, {
@@ -117,9 +139,11 @@ export async function signInWithSupabasePassword(
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body.access_token) {
-    throw new Error(
-      body.error_description || body.msg || "Invalid email or password",
-    );
+    // Return a generic error without exposing provider account/enumeration messages.
+    if (res.status >= 500) {
+      throw new Error("Unable to sign in right now. Please try again.");
+    }
+    throw new Error("Invalid email or password.");
   }
   setStoredToken(body.access_token);
   return body.access_token as string;

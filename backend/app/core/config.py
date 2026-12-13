@@ -70,6 +70,19 @@ class Settings(BaseModel):
     agent_provider: str = Field(default="fake")
     agent_max_tool_calls: int = Field(default=8, ge=1, le=20)
     agent_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
+    rate_limit_enabled: bool = Field(default=True)
+    rate_limit_public_per_minute: int = Field(default=60, ge=1, le=10000)
+    rate_limit_auth_per_minute: int = Field(default=20, ge=1, le=10000)
+    rate_limit_ai_per_minute: int = Field(default=20, ge=1, le=10000)
+    max_request_body_bytes: int = Field(default=6 * 1024 * 1024, ge=1024)
+
+    @property
+    def effective_cors_origins(self) -> list[str]:
+        return [
+            o.strip().rstrip("/")
+            for o in self.cors_origins
+            if o.strip() and o.strip() != "*"
+        ]
 
     @property
     def effective_supabase_jwks_url(self) -> str:
@@ -135,4 +148,9 @@ def get_settings() -> Settings:
         agent_provider=os.getenv("AGENT_PROVIDER", os.getenv("RAG_PROVIDER", "fake")).strip().lower(),
         agent_max_tool_calls=int(os.getenv("AGENT_MAX_TOOL_CALLS", "8")),
         agent_timeout_seconds=float(os.getenv("AGENT_TIMEOUT_SECONDS", "15.0")),
+        rate_limit_enabled=os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() == "true",
+        rate_limit_public_per_minute=int(os.getenv("RATE_LIMIT_PUBLIC_PER_MINUTE", "60")),
+        rate_limit_auth_per_minute=int(os.getenv("RATE_LIMIT_AUTH_PER_MINUTE", "20")),
+        rate_limit_ai_per_minute=int(os.getenv("RATE_LIMIT_AI_PER_MINUTE", "20")),
+        max_request_body_bytes=int(os.getenv("MAX_REQUEST_BODY_BYTES", str(6 * 1024 * 1024))),
     )

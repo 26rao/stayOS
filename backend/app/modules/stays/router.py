@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import secrets
 import uuid
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.security import CSRF_COOKIE_NAME
 from app.db.session import get_db
 from app.modules.auth.dependencies import HotelContext, require_hotel_membership
 from app.modules.stays.dependencies import (
@@ -118,15 +120,27 @@ def post_exchange_guest_session(
         room_number=payload.room_number,
     )
     settings = get_settings()
+    csrf_token = secrets.token_urlsafe(24)
+    is_prod = settings.app_env == "production"
     response.set_cookie(
         key=GUEST_SESSION_COOKIE_NAME,
         value=session_token,
         httponly=True,
         samesite="lax",
-        secure=settings.app_env == "production",
+        secure=is_prod,
         expires=out.expires_at,
         path="/",
     )
+    response.set_cookie(
+        key=CSRF_COOKIE_NAME,
+        value=csrf_token,
+        httponly=False,
+        samesite="lax",
+        secure=is_prod,
+        expires=out.expires_at,
+        path="/",
+    )
+    out.csrf_token = csrf_token
     return out
 
 

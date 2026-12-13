@@ -1,6 +1,6 @@
 # StayOS Evaluation Report (T14)
 
-- **Generated (UTC)**: `2026-12-13T15:03:22.869232+00:00`
+- **Generated (UTC)**: `2026-12-13T16:50:13.372092+00:00`
 - **Split**: `all` (`56` total scenarios: `30` dev / `26` held-out)
 - **Paid Evaluation Opt-In**: `False`
 - **Prompt / Harness Version**: `stayos-eval-v1`
@@ -11,13 +11,13 @@
 
 | Mode | Cases | Recall@5 | Answerability Acc | Groundedness | Mean Latency (ms) | p95 Latency (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `keyword_only` | 17 | 1.0 | 1.0 | 0.9706 | 423.07 | 935.82 |
-| `vector_only` | 17 | 1.0 | 0.9412 | 0.9118 | 566.58 | 1470.78 |
-| `hybrid_rrf` | 17 | 1.0 | 1.0 | 0.9706 | 655.56 | 1095.94 |
+| `keyword_only` | 17 | 1.0 | 1.0 | 0.9706 | 316.14 | 823.57 |
+| `vector_only` | 17 | 1.0 | 0.9412 | 0.9118 | 329.49 | 815.97 |
+| `hybrid_rrf` | 17 | 1.0 | 1.0 | 0.9706 | 553.6 | 935.51 |
 
 ## 2. Agent Routing Ablation (Single-Agent Baseline vs. LangGraph Routed Supervisor)
 
 | Architecture | Cases | Tool Acc | Exact Arg Acc | Verified DB Completion | Unauth Rejection | Mean Latency (ms) | p95 (ms) | Tokens (In / Out) | Cost (USD) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `single_agent_baseline` | 39 | 0.7692 | 0.7353 | 0.8387 | 1.0 | 2082.82 | 5367.58 | 698 / 868 | 0.0 |
-| `langgraph_routed` | 39 | 1.0 | 1.0 | 1.0 | 1.0 | 2509.63 | 6803.02 | 698 / 868 | 0.0 |
+| `single_agent_baseline` | 39 | 0.7692 | 0.7353 | 0.8387 | 1.0 | 1447.17 | 3990.86 | 698 / 868 | 0.0 |
+| `langgraph_routed` | 39 | 1.0 | 1.0 | 1.0 | 1.0 | 1983.23 | 6450.44 | 698 / 868 | 0.0 |

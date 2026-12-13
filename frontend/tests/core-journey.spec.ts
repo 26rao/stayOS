@@ -1,0 +1,206 @@
+import { expect, test } from "@playwright/test";
+
+test("core StayOS user journey and generic login error hardening", async ({
+  page,
+}) => {
+  // 1. Home page navigation links
+  await page.goto("/");
+  await expect(page.getByText("Hotel operations platform")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Public Booking" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Guest Portal" })).toBeVisible();
+
+  // 2. Public booking search -> confirm reservation -> booking assistant
+  await page.route("**/api/v1/public/banyan-courtyard-demo/availability**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        hotel_name: "Banyan Courtyard Demo",
+        hotel_slug: "banyan-courtyard-demo",
+        currency: "INR",
+        arrival_date: "2026-12-20",
+        departure_date: "2026-12-22",
+        guests: 2,
+        nights: 2,
+        available_rooms: [
+          {
+            room_id: "00000000-0000-0000-0000-000000000203",
+            room_number: "203",
+            room_type_id: "00000000-0000-0000-0000-000000000001",
+            room_type_name: "Deluxe Courtyard",
+            capacity: 2,
+            nightly_rate_paise: 450000,
+            nights: 2,
+            estimated_total_paise: 900000,
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/v1/public/banyan-courtyard-demo/reservations", async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "00000000-0000-0000-0000-000000000901",
+        booking_reference: "STY-PW203",
+        hotel_name: "Banyan Courtyard Demo",
+        room_number: "203",
+        room_type_name: "Deluxe Courtyard",
+        arrival_date: "2026-12-20",
+        departure_date: "2026-12-22",
+        guests_count: 2,
+        nightly_rate_snapshot: 450000,
+        nights: 2,
+        estimated_total_paise: 900000,
+        status: "confirmed",
+      }),
+    });
+  });
+
+  await page.goto("/booking/banyan-courtyard-demo");
+  await page.getByRole("button", { name: "Search rooms" }).click();
+  await expect(page.getByText("Available Rooms (2 nights)")).toBeVisible();
+  await page.getByLabel("Full name").fill("Asha Demo");
+  await page.getByRole("button", { name: "Confirm reservation" }).click();
+  await expect(page.getByText("Reservation Confirmed")).toBeVisible();
+  await expect(page.getByText("STY-PW203")).toBeVisible();
+
+  // 3. Guest QR access + credential exchange + guest concierge confirmation
+  await page.route("**/api/v1/public/banyan-courtyard-demo/rooms/203/access-info", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        hotel_name: "Banyan Courtyard Demo",
+        hotel_slug: "banyan-courtyard-demo",
+        room_number: "203",
+      }),
+    });
+  });
+  await page.route("**/api/v1/guest/session/exchange", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        session_token: "pw-guest-token",
+        csrf_token: "pw-csrf-token",
+        expires_at: "2026-12-25T00:00:00Z",
+        stay_id: "00000000-0000-0000-0000-000000000701",
+        hotel_id: "00000000-0000-0000-0000-000000000101",
+        hotel_name: "Banyan Courtyard Demo",
+        room_number: "203",
+      }),
+    });
+  });
+  await page.route("**/api/v1/guest/me", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        stay_id: "00000000-0000-0000-0000-000000000701",
+        hotel_id: "00000000-0000-0000-0000-000000000101",
+        hotel_name: "Banyan Courtyard Demo",
+        hotel_slug: "banyan-courtyard-demo",
+        room_id: "00000000-0000-0000-0000-000000000203",
+        room_number: "203",
+        guest_name: "Asha Demo",
+        arrival_date: "2026-12-20",
+        departure_date: "2026-12-22",
+        booking_reference: "STY-PW203",
+        checked_in_at: "2026-12-20T09:00:00Z",
+        expires_at: "2026-12-23T00:00:00Z",
+      }),
+    });
+  });
+  await page.route("**/api/v1/guest/menu**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        items: [
+          {
+            id: "00000000-0000-0000-0000-000000000501",
+            name: "Masala Chai",
+            price_paise: 12500,
+            available: true,
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("**/api/v1/guest/orders**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: [] }),
+    });
+  });
+  await page.route("**/api/v1/guest/requests**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ items: [] }),
+    });
+  });
+  await page.route("**/api/v1/guest/invoice", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "00000000-0000-0000-0000-000000000801",
+        status: "draft",
+        total_paise: 900000,
+        paid_paise: 0,
+        balance_due_paise: 900000,
+        lines: [],
+      }),
+    });
+  });
+  await page.route("**/api/v1/guest/assistant/messages", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        run_id: "00000000-0000-0000-0000-000000000601",
+        conversation_id: "00000000-0000-0000-0000-000000000602",
+        status: "completed",
+        reply: "Breakfast is served from 7:30 AM to 10:30 AM.",
+        clarifying_questions: [],
+        pending_actions: [],
+        tool_calls_used: 1,
+      }),
+    });
+  });
+
+  await page.goto("/guest/access?hotel=banyan-courtyard-demo&room=203");
+  await page.getByLabel("Stay credential").fill("DEMO-CODE-203");
+  await page.getByRole("button", { name: "Unlock guest portal" }).click();
+  await expect(page).toHaveURL(/\/guest$/);
+  await expect(page.getByText("Welcome, Asha Demo · Room 203")).toBeVisible();
+  await page
+    .getByPlaceholder("e.g. What time is breakfast and please send extra towels")
+    .fill("What time is breakfast?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(
+    page.getByText("Breakfast is served from 7:30 AM to 10:30 AM."),
+  ).toBeVisible();
+
+  // 4. Generic login error verification (must hide raw auth provider enumeration detail)
+  await page.route("**/auth/v1/token**", async (route) => {
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "invalid_grant",
+        error_description: "Email not confirmed for account",
+      }),
+    });
+  });
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("staff@example.com");
+  await page.getByLabel("Password").fill("wrong-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("form [role='alert']")).toHaveText("Invalid email or password.");
+  await expect(page.getByText("Email not confirmed")).toHaveCount(0);
+});

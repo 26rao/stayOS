@@ -46,6 +46,7 @@ class GuestSessionExchangeOut(BaseModel):
     hotel_id: uuid.UUID
     hotel_name: str
     room_number: str
+    csrf_token: str | None = None
 
 
 class GuestMeOut(BaseModel):

@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T14 completed and verified.
-Next task: T15 — Hardening.
+Status: T01–T15 completed and verified.
+Next task: T16 — Deployment and demo.
 
 ## Session log
 
@@ -245,4 +245,16 @@ Next task: T15 — Hardening.
 - Verified end-to-end: `backend pytest -v` (`32 passed in 603.78s (0:10:03)`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`, 15 routes).
 - Concepts learned: Dev vs. held-out regression evaluation, retrieval & routing ablation design, calibrated deterministic groundedness vs. unanswerable abstention scoring, verified DB outcome checks, and fixing real planner/guardrail regressions surfaced by evaluation.
 - Next task: T15 — Hardening.
+
+## T15 — Hardening
+- Date: 2026-12-13
+- Files changed: `.env.example`, `.gitignore`, `.github/workflows/ci.yml`, `backend/app/core/config.py`, `backend/app/core/logging.py`, `backend/app/core/security.py`, `backend/app/main.py`, `backend/app/modules/stays/router.py`, `backend/app/modules/stays/schemas.py`, `backend/scripts/secret_scan.py`, `backend/scripts/backup_restore_drill.py`, `backend/scripts/load_test.py`, `backend/tests/test_hardening_t15.py`, `frontend/package.json`, `frontend/playwright.config.ts`, `frontend/lib/api.ts`, `frontend/tests/core-journey.spec.ts`.
+- Verification:
+  - `secret_scan.py`: passed (`0` exposed secrets across tracked files).
+  - Full backend suite: `pytest -v` passed `34/34` (`test_hardening_t15.py` `2/2` plus all T01–T14 suites).
+  - Backup/restore drill (`backup_restore_drill.py`): `tables_verified=9`, `rows_restored=8`, `backup_bytes=2714`, `checksum_match=true`, `counts_match=true`, `duration_ms=11057.02`.
+  - Concurrency load test (`load_test.py`, `concurrency=8`): `total_requests=30`, `duration_s=13.895`, `throughput_rps=2.16`, `p50_ms=2663.62`, `p95_ms=5321.32`, `p99_ms=5321.66`, `server_5xx_errors=0`, `availability_200_count=8`, `overlapping_booking_winners=1`, `stock_limited_orders_placed=3`, `remaining_stock=0.0`, `concierge_200_count=6`.
+  - Frontend verification: `npm run typecheck`, `npm run build` (`15/15` static/dynamic routes), and Playwright `core-journey.spec.ts` (`1/1` passed in `3.3s`).
+- Concepts learned: Sliding-window rate limiting (`429` + `Retry-After`), double-submit cookie + Origin CSRF defense on cookie-authenticated mutations, strict CORS allowlists, structured PII-redacted JSON logging with request IDs, generic auth-provider error normalization, secret scanning, verified backup/restore checksum drills, and concurrency load testing.
+- Next task: T16 — Deployment and demo.
 
