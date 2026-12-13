@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-13T16:50:13.372092+00:00",
+  "generated_at_utc": "2026-12-13T18:20:29.373631+00:00",
   "split": "all",
   "total_scenarios": 56,
   "dev_scenarios": 30,
@@ -19,8 +19,8 @@
       "recall_at_5": 1.0,
       "answerability_accuracy": 1.0,
       "mean_groundedness": 0.9706,
-      "mean_latency_ms": 316.14,
-      "p95_latency_ms": 823.57,
+      "mean_latency_ms": 147.42,
+      "p95_latency_ms": 286.31,
       "embedding_model_version": "fake-hash-rag-v1-384"
     },
     "vector_only": {
@@ -29,8 +29,8 @@
       "recall_at_5": 1.0,
       "answerability_accuracy": 0.9412,
       "mean_groundedness": 0.9118,
-      "mean_latency_ms": 329.49,
-      "p95_latency_ms": 815.97,
+      "mean_latency_ms": 146.42,
+      "p95_latency_ms": 227.46,
       "embedding_model_version": "fake-hash-rag-v1-384"
     },
     "hybrid_rrf": {
@@ -39,8 +39,8 @@
       "recall_at_5": 1.0,
       "answerability_accuracy": 1.0,
       "mean_groundedness": 0.9706,
-      "mean_latency_ms": 553.6,
-      "p95_latency_ms": 935.51,
+      "mean_latency_ms": 270.66,
+      "p95_latency_ms": 310.94,
       "embedding_model_version": "fake-hash-rag-v1-384"
     }
   },
@@ -53,8 +53,8 @@
       "exact_argument_accuracy": 0.7353,
       "verified_db_completion_rate": 0.8387,
       "unauthorized_rejection_rate": 1.0,
-      "mean_latency_ms": 1447.17,
-      "p95_latency_ms": 3990.86,
+      "mean_latency_ms": 971.43,
+      "p95_latency_ms": 2791.61,
       "prompt_tokens": 698,
       "completion_tokens": 868,
       "estimated_cost_usd": 0.0
@@ -67,8 +67,8 @@
       "exact_argument_accuracy": 1.0,
       "verified_db_completion_rate": 1.0,
       "unauthorized_rejection_rate": 1.0,
-      "mean_latency_ms": 1983.23,
-      "p95_latency_ms": 6450.44,
+      "mean_latency_ms": 1268.72,
+      "p95_latency_ms": 3634.43,
       "prompt_tokens": 698,
       "completion_tokens": 868,
       "estimated_cost_usd": 0.0

@@ -52,3 +52,21 @@ Multi-tenant AI hotel operations SaaS for independent 10-30 room properties.
    npm run dev
    ```
    Verify home page: `http://localhost:3000`
+
+## Demo seeding & restricted reset
+Seed the fictional 12-room **The Banyan Courtyard (Demo)** hotel (`101`–`106`, `201`–`206`), five staff roles, menu, inventory, policy PDFs, and sample reservations (leaving Room `203` ready for live booking):
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.db.seed
+```
+To wipe and re-seed **only** the demo hotel (blocked whenever `APP_ENV=production`):
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts/demo_reset.py --confirm-demo
+```
+
+## Production deployment
+- **Managed data layer**: Supabase PostgreSQL (`vector` and `btree_gist` extensions, Session Pooler `:5432`, `sslmode=require`) + Upstash Redis (`rediss://` TLS).
+- **API, Worker & Beat Scheduler**: Configured in [render.yaml](render.yaml) and [backend/Dockerfile](backend/Dockerfile) with `alembic upgrade head` as the pre-deploy release step, `/health/ready` health checks, HTTPS termination, and restricted platform secret env vars (`sync: false`).
+- **Frontend**: Deploy `frontend/` to Vercel (or Node 22 host) over HTTPS with `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, matching `CORS_ORIGINS` on the API.
+- **Full demo & architecture notes**: See [docs/architecture_and_demo.md](docs/architecture_and_demo.md).

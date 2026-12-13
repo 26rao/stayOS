@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T15 completed and verified.
-Next task: T16 — Deployment and demo.
+Status: T01–T16 completed (MVP implementation and local/cloud-infra verification complete; external PaaS dashboard provisioning documented as user release step).
+Next task: None (MVP T01–T16 complete; ready for pilot review & hosted deployment).
 
 ## Session log
 
@@ -257,4 +257,15 @@ Next task: T16 — Deployment and demo.
   - Frontend verification: `npm run typecheck`, `npm run build` (`15/15` static/dynamic routes), and Playwright `core-journey.spec.ts` (`1/1` passed in `3.3s`).
 - Concepts learned: Sliding-window rate limiting (`429` + `Retry-After`), double-submit cookie + Origin CSRF defense on cookie-authenticated mutations, strict CORS allowlists, structured PII-redacted JSON logging with request IDs, generic auth-provider error normalization, secret scanning, verified backup/restore checksum drills, and concurrency load testing.
 - Next task: T16 — Deployment and demo.
+
+## T16 — Deployment and demo
+- Date: 2026-12-13
+- Files changed: `README.md`, `backend/Dockerfile`, `render.yaml`, `backend/app/db/seed.py`, `backend/scripts/demo_reset.py`, `backend/tests/test_deploy_t16.py`, `docs/architecture_and_demo.md`.
+- Verification:
+  - Cloud release migration & seed (`alembic upgrade head`, `python -m app.db.seed` twice, `scripts/verify_cloud_infra.py`): passed against live Supabase PostgreSQL 17.12 (`btree_gist` + `vector`) and Upstash Redis TLS; idempotent second seed returned `0` created across all groups (`roles=5`, `documents=2`, `reservations=3` added on first pass alongside existing 12 rooms, menu, and inventory).
+  - `secret_scan.py`: passed (`0` exposed secrets across tracked files).
+  - Backend verification: `tests/test_auth_t03.py tests/test_eval_t14.py tests/test_deploy_t16.py` passed `6/6` (`246.25s`); preceding `pytest -v` passed `33/35` (`test_auth_t03` & `test_eval_t14` hit Supabase TCP disconnects during host sleep idle gap, then passed cleanly in the targeted re-run).
+  - Frontend verification: `npm run typecheck`, `npm run build` (`15/15` routes), and Playwright `core-journey.spec.ts` (`1/1` passed in `2.0s`).
+- Concepts learned: Release-step DB migrations (`preDeployCommand`), worker/beat topology parity, fail-fast production guards on destructive demo resets, deterministic PDF fixture ingestion for live demos, and pilot legal/tax/privacy gating.
+- Blockers / user release steps: No PaaS CLI tokens (Render/Vercel) in session environment; connect GitHub `main` to Vercel (frontend) and Render (`render.yaml` Blueprint) with secret env vars configured in platform dashboards for external hosted URLs.
 
