@@ -2,6 +2,7 @@
 
 import app.modules.auth.models  # noqa: F401
 import app.modules.automation.models  # noqa: F401
+import app.modules.billing.models  # noqa: F401
 import app.modules.hotels.models  # noqa: F401
 import app.modules.operations.models  # noqa: F401
 import app.modules.orders.models  # noqa: F401

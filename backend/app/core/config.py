@@ -57,6 +57,7 @@ class Settings(BaseModel):
     supabase_jwt_issuer: str = Field(default="")
     supabase_jwt_audience: str = Field(default="authenticated")
     supabase_jwt_secret: str = Field(default="")
+    razorpay_webhook_secret: str = Field(default="")
 
     @property
     def effective_supabase_jwks_url(self) -> str:
@@ -109,4 +110,5 @@ def get_settings() -> Settings:
         supabase_jwt_issuer=os.getenv("SUPABASE_JWT_ISSUER", ""),
         supabase_jwt_audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated"),
         supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", ""),
+        razorpay_webhook_secret=os.getenv("RAZORPAY_WEBHOOK_SECRET", ""),
     )

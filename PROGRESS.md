@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T09 completed and verified.
-Next task: T10 — Billing and checkout.
+Status: T01–T10 completed and verified.
+Next task: T11 — Inventory, feedback and analytics.
 
 ## Session log
 
@@ -191,5 +191,19 @@ Next task: T10 — Billing and checkout.
   - Configured Celery `broker_use_ssl` and `redis_backend_use_ssl` with `ssl.CERT_REQUIRED` for Upstash `rediss://` TLS compatibility; verified live broker connection.
   - Wrapped each outbox event processing in a SQLAlchemy `SAVEPOINT` (`begin_nested()`) so failed automation hooks roll back cleanly while recording `attempts`, `next_attempt_at`, and `failed_at` after `max_attempts`.
 - Concepts learned: At-least-once delivery, idempotency via unique `dedupe_key` (`ON CONFLICT DO NOTHING`), exponential backoff + dead-lettering, Celery worker/beat scheduling, controlled-clock testing.
-- Next task: T10 — Billing and checkout.
+
+## Session log — T10 (Billing and checkout)
+- Added `razorpay_webhook_secret` configuration in `backend/app/core/config.py` and `.env.example`.
+- Added billing ORM models (`Invoice`, `InvoiceLine`, `Payment`) in `backend/app/modules/billing/models.py`, registered in `backend/app/db/models.py`, and created Alembic migration `0009_add_invoices_and_payments` (applied cleanly to both dev and test Supabase databases).
+- Implemented billing service, schemas, and router in `backend/app/modules/billing/` and wired into `backend/app/main.py`:
+  - `GET /api/v1/guest/invoice` and `GET /api/v1/hotels/{id}/stays/{id}/invoice` (deterministic stay-night + `delivered` room-service line aggregation via `UNIQUE (invoice_id, source_type, source_id)` with zero double-counting).
+  - `POST /api/v1/hotels/{id}/stays/{id}/finalize-invoice` (`draft` -> `finalized` immutable snapshot).
+  - `POST /api/v1/hotels/{id}/invoices/{id}/record-payment` (manual demo capture with duplicate `provider_reference` protection and exact-balance validation).
+  - `POST /api/v1/hotels/{id}/stays/{id}/check-out` (blocks unpaid check-out with `409` unless `owner` provides `settlement_override=true` + `override_reason`; atomically revokes active `guest_sessions`, marks non-`out_of_service` room `dirty`, creates housekeeping cleaning `StaffTask`, and emits `reservation.checked_out` & `task.created` outbox events).
+  - `POST /api/v1/hotels/{id}/invoices/{id}/razorpay-order` & `POST /api/v1/webhooks/razorpay` (HMAC-SHA256 signature verification, `provider_event_id` dedupe, amount/currency validation, and `flush()` before captured-sum transition to `paid`).
+- Added Stay Invoice panel in `frontend/app/guest/page.tsx`, Billing & Checkout link on `checked_in` stays in `frontend/app/staff/reservations/page.tsx`, and staff billing/payment/checkout page in `frontend/app/staff/billing/[stayId]/page.tsx`.
+- Added `backend/tests/test_billing_t10.py` (`test_billing_totals_duplicate_payments_unpaid_checkout_and_session_revocation`, `test_razorpay_test_order_and_signed_webhook_verification_and_dedupe`) and updated table reset lists in `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
+- Verified end-to-end: `backend pytest -v` (`24 passed, 1 warning in 469.77s`), `alembic upgrade head` (`0008 -> 0009`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`).
+- Concepts learned: Idempotent line aggregation (`UNIQUE (invoice_id, source_type, source_id)`), invoice state machine immutability (`draft -> finalized -> paid`), owner-only settlement overrides with audit reasons, HMAC-SHA256 webhook verification with `provider_event_id` dedupe, and explicit `session.flush()` under `autoflush=False`.
+- Next task: T11 — Inventory, feedback and analytics.
 

@@ -420,6 +420,12 @@ export default function StaffReservationsPage() {
                                 >
                                   Room QR
                                 </button>
+                                <Link
+                                  href={`/staff/billing/${r.stay_id}?hotel=${encodeURIComponent(selectedHotelId)}`}
+                                  className="rounded bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                                >
+                                  Billing &amp; Checkout
+                                </Link>
                               </>
                             )}
                           {!canOperateFrontDesk && (

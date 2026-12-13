@@ -51,12 +51,28 @@ interface ServiceRequestOut {
   created_at: string;
 }
 
+interface InvoiceLineOut {
+  id: string;
+  description: string;
+  amount_paise: number;
+}
+
+interface InvoiceOut {
+  id: string;
+  status: string;
+  total_paise: number;
+  paid_paise: number;
+  balance_due_paise: number;
+  lines: InvoiceLineOut[];
+}
+
 export default function GuestHomePage() {
   const router = useRouter();
   const [guest, setGuest] = useState<GuestMe | null>(null);
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [orders, setOrders] = useState<OrderOut[]>([]);
   const [requests, setRequests] = useState<ServiceRequestOut[]>([]);
+  const [invoice, setInvoice] = useState<InvoiceOut | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [reqCategory, setReqCategory] = useState("towels");
   const [reqPriority, setReqPriority] = useState("normal");
@@ -80,9 +96,14 @@ export default function GuestHomePage() {
     setRequests(res.items);
   }, []);
 
+  const loadInvoice = useCallback(async () => {
+    const res = await guestFetch<InvoiceOut>("/api/v1/guest/invoice");
+    setInvoice(res);
+  }, []);
+
   const syncGuestSnapshot = useCallback(async () => {
-    await Promise.all([loadOrders(), loadRequests()]);
-  }, [loadOrders, loadRequests]);
+    await Promise.all([loadOrders(), loadRequests(), loadInvoice()]);
+  }, [loadInvoice, loadOrders, loadRequests]);
 
   const realtimeStatus = useRealtimeSync({
     path: "/api/v1/ws/guest",
@@ -100,13 +121,15 @@ export default function GuestHomePage() {
       guestFetch<{ items: ServiceRequestOut[] }>(
         "/api/v1/guest/requests?limit=50",
       ),
+      guestFetch<InvoiceOut>("/api/v1/guest/invoice"),
     ])
-      .then(([me, menuRes, ordersRes, reqRes]) => {
+      .then(([me, menuRes, ordersRes, reqRes, invRes]) => {
         if (cancelled) return;
         setGuest(me);
         setMenu(menuRes.items);
         setOrders(ordersRes.items);
         setRequests(reqRes.items);
+        setInvoice(invRes);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -444,6 +467,29 @@ export default function GuestHomePage() {
               </ul>
             )}
           </section>
+
+          {invoice && (
+            <section className="rounded-lg border border-slate-200 bg-white p-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold">Stay Invoice</h2>
+                <span className="text-xs font-medium uppercase">
+                  {invoice.status}
+                </span>
+              </div>
+              <ul className="mt-3 divide-y divide-slate-200 text-sm">
+                {invoice.lines.map((line) => (
+                  <li key={line.id} className="flex justify-between py-2">
+                    <span>{line.description}</span>
+                    <span>₹{(line.amount_paise / 100).toFixed(0)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex justify-between border-t border-slate-200 pt-3 text-sm font-semibold">
+                <span>Total (Paid ₹{(invoice.paid_paise / 100).toFixed(0)})</span>
+                <span>Balance ₹{(invoice.balance_due_paise / 100).toFixed(0)}</span>
+              </div>
+            </section>
+          )}
         </>
       ) : null}
     </main>
