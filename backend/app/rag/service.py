@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections import defaultdict
+from typing import Literal
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
@@ -34,8 +35,8 @@ _LIVE_PRICE_AVAILABILITY_RE = re.compile(
     r"("
     r"\b(live\s+(price|prices|rate|rates|availability|stock|inventory))\b|"
     r"\b(rooms?\s+available|available\s+rooms?|vacanc(y|ies)|rooms?\s+left)\b|"
-    r"\b(how\s+much\s+(does|is|for|are)\s+(a\s+)?(room|deluxe|suite|stay|tonight))\b|"
-    r"\b(current\s+(room\s+)?(price|rate|tariff)|today'?s\s+(room\s+)?(price|rate)|tonight'?s\s+rate)\b|"
+    r"\b(how\s+much\s+(does|is|for|are)\s+.*\b(room|deluxe|suite|stay|tonight|today|price|rate))\b|"
+    r"\b((current|today'?s|tonight'?s|seasonal)\s+(room\s+)?(price|rate|tariff))\b|"
     r"\b(is\s+.+\s+in\s+stock)\b"
     r")",
     re.IGNORECASE,
@@ -272,51 +273,27 @@ def delete_knowledge_document(
     return {"deleted": True, "id": str(doc.id)}
 
 
-def _retrieve_hybrid_rrf(
+def retrieve_knowledge_chunks(
     session: Session,
     *,
     hotel_id: uuid.UUID,
     query: str,
-    query_vector: list[float],
+    query_vector: list[float] | None,
     top_k: int,
+    retrieval_mode: Literal["hybrid_rrf", "keyword_only", "vector_only"] = "hybrid_rrf",
 ) -> list[RetrievedChunk]:
     candidate_limit = max(top_k * 4, 20)
 
     # 1. pgvector cosine similarity search scoped strictly to hotel_id and ready docs
-    distance_expr = DocumentChunk.embedding.cosine_distance(query_vector)
-    vec_rows = session.execute(
-        select(
-            DocumentChunk,
-            KnowledgeDocument.title,
-            KnowledgeDocument.version,
-            (1.0 - distance_expr).label("vec_score"),
-        )
-        .join(
-            KnowledgeDocument,
-            (KnowledgeDocument.id == DocumentChunk.document_id)
-            & (KnowledgeDocument.hotel_id == DocumentChunk.hotel_id),
-        )
-        .where(
-            DocumentChunk.hotel_id == hotel_id,
-            KnowledgeDocument.status == "ready",
-        )
-        .order_by(distance_expr.asc())
-        .limit(candidate_limit)
-    ).all()
-
-    # 2. PostgreSQL full-text keyword search (safe OR query over alphanumeric terms)
-    q_tokens = sorted(content_terms(query) or set(tokenize_terms(query)))
-    kw_rows = []
-    if q_tokens:
-        or_tsquery = func.to_tsquery("english", " | ".join(q_tokens))
-        ts_vec = func.to_tsvector("english", DocumentChunk.text)
-        kw_score_expr = func.ts_rank_cd(ts_vec, or_tsquery)
-        kw_rows = session.execute(
+    vec_rows = []
+    if retrieval_mode in ("hybrid_rrf", "vector_only") and query_vector is not None:
+        distance_expr = DocumentChunk.embedding.cosine_distance(query_vector)
+        vec_rows = session.execute(
             select(
                 DocumentChunk,
                 KnowledgeDocument.title,
                 KnowledgeDocument.version,
-                kw_score_expr.label("kw_score"),
+                (1.0 - distance_expr).label("vec_score"),
             )
             .join(
                 KnowledgeDocument,
@@ -326,11 +303,39 @@ def _retrieve_hybrid_rrf(
             .where(
                 DocumentChunk.hotel_id == hotel_id,
                 KnowledgeDocument.status == "ready",
-                ts_vec.op("@@")(or_tsquery),
             )
-            .order_by(kw_score_expr.desc())
+            .order_by(distance_expr.asc())
             .limit(candidate_limit)
         ).all()
+
+    # 2. PostgreSQL full-text keyword search (safe OR query over alphanumeric terms)
+    kw_rows = []
+    if retrieval_mode in ("hybrid_rrf", "keyword_only"):
+        q_tokens = sorted(content_terms(query) or set(tokenize_terms(query)))
+        if q_tokens:
+            or_tsquery = func.to_tsquery("english", " | ".join(q_tokens))
+            ts_vec = func.to_tsvector("english", DocumentChunk.text)
+            kw_score_expr = func.ts_rank_cd(ts_vec, or_tsquery)
+            kw_rows = session.execute(
+                select(
+                    DocumentChunk,
+                    KnowledgeDocument.title,
+                    KnowledgeDocument.version,
+                    kw_score_expr.label("kw_score"),
+                )
+                .join(
+                    KnowledgeDocument,
+                    (KnowledgeDocument.id == DocumentChunk.document_id)
+                    & (KnowledgeDocument.hotel_id == DocumentChunk.hotel_id),
+                )
+                .where(
+                    DocumentChunk.hotel_id == hotel_id,
+                    KnowledgeDocument.status == "ready",
+                    ts_vec.op("@@")(or_tsquery),
+                )
+                .order_by(kw_score_expr.desc())
+                .limit(candidate_limit)
+            ).all()
 
     rrf_scores: dict[uuid.UUID, float] = defaultdict(float)
     vec_score_map: dict[uuid.UUID, float] = {}
@@ -381,6 +386,7 @@ def query_hotel_knowledge(
     query: str,
     top_k: int = 5,
     settings: Settings,
+    retrieval_mode: Literal["hybrid_rrf", "keyword_only", "vector_only"] = "hybrid_rrf",
 ) -> KnowledgeQueryResponse:
     clean_query = query.strip()
     if not clean_query:
@@ -398,16 +404,22 @@ def query_hotel_knowledge(
             ),
             abstained=True,
             citations=[],
+            retrieval_mode=retrieval_mode,
             embedding_model_version=provider.model_version,
         )
 
-    query_vec = provider.embed([clean_query])[0]
-    retrieved = _retrieve_hybrid_rrf(
+    query_vec = (
+        provider.embed([clean_query])[0]
+        if retrieval_mode in ("hybrid_rrf", "vector_only")
+        else None
+    )
+    retrieved = retrieve_knowledge_chunks(
         session,
         hotel_id=hotel_id,
         query=clean_query,
         query_vector=query_vec,
         top_k=top_k,
+        retrieval_mode=retrieval_mode,
     )
     answer_text, cited_ids, abstained = provider.generate_answer(
         question=clean_query, chunks=retrieved
@@ -419,6 +431,7 @@ def query_hotel_knowledge(
             answer=answer_text,
             abstained=True,
             citations=[],
+            retrieval_mode=retrieval_mode,
             embedding_model_version=provider.model_version,
         )
 
@@ -428,7 +441,7 @@ def query_hotel_knowledge(
         ch = chunk_by_id.get(cid)
         if ch is None:
             continue
-        snippet = strip_adversarial_sentences(ch.text)[:240]
+        snippet = strip_adversarial_sentences(ch.text)[:1200]
         citations.append(
             CitationOut(
                 document_id=ch.document_id,
@@ -447,5 +460,6 @@ def query_hotel_knowledge(
         answer=answer_text,
         abstained=False,
         citations=citations,
+        retrieval_mode=retrieval_mode,
         embedding_model_version=provider.model_version,
     )

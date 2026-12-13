@@ -73,6 +73,38 @@ interface AgentRunItem {
   created_at: string;
 }
 
+interface EvalReportSummary {
+  available: boolean;
+  generated_at_utc?: string;
+  total_scenarios?: number;
+  dev_scenarios?: number;
+  heldout_scenarios?: number;
+  versions?: {
+    prompt_version: string;
+    embedding_model_version: string;
+    routed_agent_model: string;
+  };
+  rag_comparison?: Record<
+    string,
+    {
+      recall_at_5: number | null;
+      answerability_accuracy: number | null;
+      mean_groundedness: number | null;
+      mean_latency_ms: number;
+    }
+  >;
+  agent_comparison?: Record<
+    string,
+    {
+      tool_accuracy: number | null;
+      exact_argument_accuracy: number | null;
+      verified_db_completion_rate: number | null;
+      unauthorized_rejection_rate: number | null;
+      mean_latency_ms: number;
+    }
+  >;
+}
+
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -92,12 +124,13 @@ export default function OwnerAnalyticsPage() {
   const [metrics, setMetrics] = useState<AnalyticsData | null>(null);
   const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
   const [agentRuns, setAgentRuns] = useState<AgentRunItem[]>([]);
+  const [evalReport, setEvalReport] = useState<EvalReportSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(
     async (hotelId: string, start: string, end: string) => {
-      const [m, fb, runs] = await Promise.all([
+      const [m, fb, runs, ev] = await Promise.all([
         apiFetch<AnalyticsData>(
           `/api/v1/hotels/${hotelId}/analytics?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`,
         ),
@@ -107,10 +140,14 @@ export default function OwnerAnalyticsPage() {
         apiFetch<{ items: AgentRunItem[] }>(
           `/api/v1/hotels/${hotelId}/agent-runs?limit=20`,
         ),
+        apiFetch<EvalReportSummary>(
+          `/api/v1/hotels/${hotelId}/evaluation-report`,
+        ).catch(() => null),
       ]);
       setMetrics(m);
       setFeedbackItems(fb.items);
       setAgentRuns(runs.items);
+      setEvalReport(ev);
     },
     [],
   );
@@ -436,6 +473,53 @@ export default function OwnerAnalyticsPage() {
               </ul>
             )}
           </section>
+
+          {evalReport?.available && (
+            <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">
+                  Regression Evaluation Report
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {evalReport.total_scenarios} scenarios (
+                  {evalReport.dev_scenarios} dev / {evalReport.heldout_scenarios}{" "}
+                  held-out) · {evalReport.versions?.prompt_version}
+                </span>
+              </div>
+              {evalReport.rag_comparison && (
+                <div className="text-xs">
+                  <p className="font-medium text-slate-700">RAG Ablation</p>
+                  <ul className="mt-1 space-y-1 text-slate-600">
+                    {Object.entries(evalReport.rag_comparison).map(([k, v]) => (
+                      <li key={k}>
+                        {k}: Recall@5={v.recall_at_5 ?? "—"}, Answerability=
+                        {v.answerability_accuracy ?? "—"}, Groundedness=
+                        {v.mean_groundedness ?? "—"}, Avg={v.mean_latency_ms}ms
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {evalReport.agent_comparison && (
+                <div className="text-xs">
+                  <p className="font-medium text-slate-700">Agent Ablation</p>
+                  <ul className="mt-1 space-y-1 text-slate-600">
+                    {Object.entries(evalReport.agent_comparison).map(
+                      ([k, v]) => (
+                        <li key={k}>
+                          {k}: ToolAcc={v.tool_accuracy ?? "—"}, ArgAcc=
+                          {v.exact_argument_accuracy ?? "—"}, DBCompletion=
+                          {v.verified_db_completion_rate ?? "—"}, UnauthRej=
+                          {v.unauthorized_rejection_rate ?? "—"}, Avg=
+                          {v.mean_latency_ms}ms
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
         </>
       ) : null}
     </main>

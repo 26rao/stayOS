@@ -1,0 +1,77 @@
+{
+  "generated_at_utc": "2026-12-13T15:03:22.869232+00:00",
+  "split": "all",
+  "total_scenarios": 56,
+  "dev_scenarios": 30,
+  "heldout_scenarios": 26,
+  "paid_evaluation": false,
+  "versions": {
+    "prompt_version": "stayos-eval-v1",
+    "rag_provider": "fake",
+    "agent_provider": "fake",
+    "embedding_model_version": "fake-hash-rag-v1-384",
+    "routed_agent_model": "fake-langgraph-supervisor-v1"
+  },
+  "rag_comparison": {
+    "keyword_only": {
+      "mode": "keyword_only",
+      "cases_evaluated": 17,
+      "recall_at_5": 1.0,
+      "answerability_accuracy": 1.0,
+      "mean_groundedness": 0.9706,
+      "mean_latency_ms": 423.07,
+      "p95_latency_ms": 935.82,
+      "embedding_model_version": "fake-hash-rag-v1-384"
+    },
+    "vector_only": {
+      "mode": "vector_only",
+      "cases_evaluated": 17,
+      "recall_at_5": 1.0,
+      "answerability_accuracy": 0.9412,
+      "mean_groundedness": 0.9118,
+      "mean_latency_ms": 566.58,
+      "p95_latency_ms": 1470.78,
+      "embedding_model_version": "fake-hash-rag-v1-384"
+    },
+    "hybrid_rrf": {
+      "mode": "hybrid_rrf",
+      "cases_evaluated": 17,
+      "recall_at_5": 1.0,
+      "answerability_accuracy": 1.0,
+      "mean_groundedness": 0.9706,
+      "mean_latency_ms": 655.56,
+      "p95_latency_ms": 1095.94,
+      "embedding_model_version": "fake-hash-rag-v1-384"
+    }
+  },
+  "agent_comparison": {
+    "single_agent_baseline": {
+      "architecture": "single_agent_baseline",
+      "model_version": "single-agent-flat-baseline-v1",
+      "cases_evaluated": 39,
+      "tool_accuracy": 0.7692,
+      "exact_argument_accuracy": 0.7353,
+      "verified_db_completion_rate": 0.8387,
+      "unauthorized_rejection_rate": 1.0,
+      "mean_latency_ms": 2082.82,
+      "p95_latency_ms": 5367.58,
+      "prompt_tokens": 698,
+      "completion_tokens": 868,
+      "estimated_cost_usd": 0.0
+    },
+    "langgraph_routed": {
+      "architecture": "langgraph_routed",
+      "model_version": "fake-langgraph-supervisor-v1",
+      "cases_evaluated": 39,
+      "tool_accuracy": 1.0,
+      "exact_argument_accuracy": 1.0,
+      "verified_db_completion_rate": 1.0,
+      "unauthorized_rejection_rate": 1.0,
+      "mean_latency_ms": 2509.63,
+      "p95_latency_ms": 6803.02,
+      "prompt_tokens": 698,
+      "completion_tokens": 868,
+      "estimated_cost_usd": 0.0
+    }
+  }
+}

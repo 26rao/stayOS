@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
@@ -114,3 +117,19 @@ def post_public_feedback(
         rating=payload.rating,
         comment=payload.comment,
     )
+
+
+@router.get("/hotels/{hotel_id}/evaluation-report")
+def get_hotel_evaluation_report(
+    _ctx: HotelContext = Depends(require_hotel_membership(("owner",))),
+) -> dict[str, Any]:
+    report_path = (
+        Path(__file__).resolve().parents[4]
+        / "evaluations"
+        / "reports"
+        / "latest_report.json"
+    )
+    if not report_path.is_file():
+        return {"available": False}
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    return {"available": True, **data}

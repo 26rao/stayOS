@@ -25,6 +25,30 @@ _NAME_RE = re.compile(
 )
 _EMAIL_EXTRACT_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 
+_POLICY_KEYWORDS = (
+    "wifi",
+    "wi-fi",
+    "breakfast",
+    "pool",
+    "check-in",
+    "checkout",
+    "check out",
+    "parking",
+    "pet",
+    "pets",
+    "dog",
+    "dogs",
+    "policy",
+    "hours",
+    "gym",
+    "spa",
+    "fitness",
+    "airport",
+    "transfer",
+    "transfers",
+    "smoking",
+)
+
 
 @dataclass
 class PlannedToolCall:
@@ -177,11 +201,25 @@ class FakeDeterministicPlanner:
 
         # Public booking assistant planning
         if actor_scope == "public_booking":
-            if any(k in lower for k in ("wifi", "wi-fi", "breakfast", "pool", "pet", "parking", "policy", "check-in", "checkout")):
-                intents.append("knowledge")
-                calls.append(
-                    PlannedToolCall("knowledge", "search_policy", {"query": text, "top_k": 5})
+            pub_clauses = [
+                c.strip()
+                for c in re.split(
+                    r"[.?!;\n]+|\band\s+(?=(?:please|also|check|book|reserve))", text
                 )
+                if c.strip()
+            ]
+            pub_policy = [
+                c
+                for c in pub_clauses
+                if any(kw in c.lower() for kw in _POLICY_KEYWORDS)
+                and not any(k in c.lower() for k in ("available", "availability", "book", "reserve"))
+            ]
+            if pub_policy:
+                intents.append("knowledge")
+                for pc in pub_policy[:2]:
+                    calls.append(
+                        PlannedToolCall("knowledge", "search_policy", {"query": pc, "top_k": 5})
+                    )
 
             dates = _DATE_RE.findall(text)
             guests_match = _GUESTS_RE.search(text)
@@ -271,10 +309,7 @@ class FakeDeterministicPlanner:
         policy_clauses = [
             c
             for c in clauses
-            if any(
-                kw in c.lower()
-                for kw in ("wifi", "wi-fi", "breakfast", "pool", "check-in", "checkout", "check out", "parking", "pet", "policy", "hours", "gym", "spa")
-            )
+            if any(kw in c.lower() for kw in _POLICY_KEYWORDS)
             and not re.search(r"\border\b|\btowel|\bsend\b|\bclean|\bfix\b", c.lower())
         ]
         if policy_clauses:
@@ -327,7 +362,17 @@ class FakeDeterministicPlanner:
             )
 
         # 3. Room service (menu, order status, prepare_food_order)
-        if any(k in lower for k in ("show menu", "the menu", "what's on the menu", "what is on the menu", "menu options")):
+        if any(
+            k in lower
+            for k in (
+                "show menu",
+                "the menu",
+                "room service menu",
+                "what's on the menu",
+                "what is on the menu",
+                "menu options",
+            )
+        ):
             intents.append("room_service")
             calls.append(PlannedToolCall("room_service", "get_menu", {"available_only": True}))
 
@@ -365,7 +410,9 @@ class FakeDeterministicPlanner:
             calls.append(
                 PlannedToolCall("room_service", "prepare_food_order", {"items": order_items})
             )
-        elif re.search(r"\border\b", lower) and "order status" not in lower and "my order" not in lower:
+        elif re.search(r"\border\b", lower) and not any(
+            k in lower for k in ("order status", "my order", "my orders", "track order")
+        ):
             if "room_service" not in intents:
                 intents.append("room_service")
             clarifications.append(

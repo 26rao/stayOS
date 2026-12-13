@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T13 completed and verified.
-Next task: T14 — Evaluation.
+Status: T01–T14 completed and verified.
+Next task: T15 — Hardening.
 
 ## Session log
 
@@ -234,5 +234,15 @@ Next task: T14 — Evaluation.
 - Added `backend/tests/test_agents_t13.py` (`test_guest_concierge_multi_intent_partial_success_idempotency_and_confirmation`, `test_agent_security_invalid_args_injection_unauthorized_budget_timeout_and_public_booking`) and updated `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
 - Verified end-to-end: `backend pytest -v` (`30 passed in 325.70s`), `alembic upgrade head` (`0011 -> 0012`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`, 15 routes).
 - Concepts learned: LangGraph `StateGraph` supervisor routing, server-side tool authorization boundaries, strict `extra="forbid"` tool schemas, confirmation-bound payload hashing, persistent action idempotency, step-budget/timeout caps, and per-migration transactions for remote DDL reliability.
-- Next task: T14 — Evaluation.
+
+## Session log — T14 (Evaluation)
+- Added `retrieval_mode` (`hybrid_rrf`, `keyword_only`, `vector_only`) and `retrieve_knowledge_chunks` in `backend/app/rag/service.py`, tightened `_LIVE_PRICE_AVAILABILITY_RE` (caught live seasonal price miss `dev_09`), and expanded citation snippets to 1200 chars (`WIFI-COURTYARD` grounding); also fixed 4 intent/routing gaps surfaced by evaluation in `backend/app/agents/llm_adapter.py`.
+- Created 56 synthetic labeled evaluation scenarios split cleanly into `evaluations/datasets/dev.json` (`30` dev) and `evaluations/datasets/heldout.json` (`26` held-out) plus synthetic corpus `evaluations/datasets/corpus.json`, covering retrieval, answerability, tool selection, arguments, multi-intent, permissions, and failures.
+- Implemented `evaluations/runner/metrics.py` and `evaluations/runner/run_eval.py` (deterministic CI-safe evaluation by default; `--paid` opt-in guarded against accidental live API billing), measuring Recall@5, answerability accuracy, deterministic groundedness, tool accuracy, exact argument accuracy, verified DB task completion, unauthorized action rejection, latency (mean & p95), and token counts across RAG (`keyword_only` vs `vector_only` vs `hybrid_rrf`) and Agent (`single_agent_baseline` vs `langgraph_routed`) ablations.
+- Generated actual unedited evaluation reports in `evaluations/reports/latest_report.json` and `docs/evaluation_report.md` (`hybrid_rrf` Recall@5 `1.0`, Answerability `1.0`, Groundedness `0.9706` vs `vector_only` Answerability `0.9412`; `langgraph_routed` Tool Acc `1.0`, Arg Acc `1.0`, DB Completion `1.0`, Unauth Rejection `1.0` vs `single_agent_baseline` Tool Acc `0.7692`, DB Completion `0.8387`).
+- Exposed `GET /api/v1/hotels/{hotel_id}/evaluation-report` in `backend/app/modules/analytics/router.py` and added the Regression Evaluation Report panel in `frontend/app/owner/analytics/page.tsx`.
+- Added `backend/tests/test_eval_t14.py` (`test_eval_dataset_separation_and_paid_opt_in_guard`, `test_deterministic_evaluation_runner_generates_real_report`).
+- Verified end-to-end: `backend pytest -v` (`32 passed in 603.78s (0:10:03)`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`, 15 routes).
+- Concepts learned: Dev vs. held-out regression evaluation, retrieval & routing ablation design, calibrated deterministic groundedness vs. unanswerable abstention scoring, verified DB outcome checks, and fixing real planner/guardrail regressions surfaced by evaluation.
+- Next task: T15 — Hardening.
 
