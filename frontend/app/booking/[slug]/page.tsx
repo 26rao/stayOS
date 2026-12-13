@@ -43,6 +43,19 @@ interface BookingConfirmation {
   status: string;
 }
 
+interface BookingAssistantPending {
+  action_id: string;
+  tool: string;
+  summary: string;
+}
+
+interface BookingAssistantResponse {
+  conversation_id: string;
+  status: string;
+  reply: string;
+  pending_actions: BookingAssistantPending[];
+}
+
 function todayOffset(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
@@ -69,6 +82,12 @@ export default function PublicBookingPage() {
   const [booking, setBooking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<BookingConfirmation | null>(
+    null,
+  );
+  const [chatMsg, setChatMsg] = useState("");
+  const [chatConvId, setChatConvId] = useState<string | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatReply, setChatReply] = useState<BookingAssistantResponse | null>(
     null,
   );
 
@@ -356,6 +375,101 @@ export default function PublicBookingPage() {
           )}
         </section>
       )}
+
+      <section className="mt-8 space-y-3 rounded-lg border border-slate-200 bg-white p-6">
+        <h2 className="text-base font-semibold">Booking Assistant</h2>
+        <p className="text-xs text-slate-500">
+          Ask about policies or check live room availability and prepare a
+          booking.
+        </p>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!chatMsg.trim() || !slug) return;
+            setError(null);
+            setChatBusy(true);
+            try {
+              const res = await apiFetch<BookingAssistantResponse>(
+                `/api/v1/public/${encodeURIComponent(slug)}/assistant/messages`,
+                {
+                  method: "POST",
+                  body: JSON.stringify({
+                    message: chatMsg.trim(),
+                    conversation_id: chatConvId,
+                  }),
+                },
+              );
+              setChatConvId(res.conversation_id);
+              setChatReply(res);
+              setChatMsg("");
+            } catch (err) {
+              setError(
+                err instanceof Error ? err.message : "Assistant request failed",
+              );
+            } finally {
+              setChatBusy(false);
+            }
+          }}
+          className="flex gap-2"
+        >
+          <input
+            type="text"
+            placeholder="e.g. Check availability from 2026-12-20 to 2026-12-22 for 2 guests"
+            value={chatMsg}
+            onChange={(e) => setChatMsg(e.target.value)}
+            className="flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={chatBusy}
+            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            {chatBusy ? "Sending..." : "Ask"}
+          </button>
+        </form>
+        {chatReply && (
+          <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+            <p className="whitespace-pre-line">{chatReply.reply}</p>
+            {chatReply.pending_actions.map((act) => (
+              <button
+                key={act.action_id}
+                type="button"
+                disabled={chatBusy}
+                onClick={async () => {
+                  setChatBusy(true);
+                  setError(null);
+                  try {
+                    const res = await apiFetch<BookingAssistantResponse>(
+                      `/api/v1/public/${encodeURIComponent(slug)}/assistant/messages`,
+                      {
+                        method: "POST",
+                        body: JSON.stringify({
+                          message: `Confirm ${act.action_id}`,
+                          conversation_id: chatConvId,
+                          confirm_action_id: act.action_id,
+                        }),
+                      },
+                    );
+                    setChatConvId(res.conversation_id);
+                    setChatReply(res);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : "Reservation confirmation failed",
+                    );
+                  } finally {
+                    setChatBusy(false);
+                  }
+                }}
+                className="rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                Confirm: {act.summary}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
     </main>
   );
 }

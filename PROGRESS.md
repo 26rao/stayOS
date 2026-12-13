@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T12 completed and verified.
-Next task: T13 — Agentic concierge.
+Status: T01–T13 completed and verified.
+Next task: T14 — Evaluation.
 
 ## Session log
 
@@ -224,5 +224,15 @@ Next task: T13 — Agentic concierge.
 - Added `backend/tests/test_rag_t12.py` (`test_rag_chunking_limits_file_validation_and_versioning`, `test_rag_known_answer_no_answer_deleted_doc_malicious_instruction_and_cross_tenant`) and updated table reset lists in `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
 - Verified end-to-end: `backend pytest -v` (`28 passed, 1 warning in 536.55s`), `alembic upgrade head` (`0010 -> 0011`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`).
 - Concepts learned: Token-window chunking with overlap and page provenance, pgvector HNSW cosine search (`<=>`), PostgreSQL OR full-text search vs strict AND `plainto_tsquery`, Reciprocal Rank Fusion (RRF), untrusted-document prompt-injection defense, and abstention guarantees.
-- Next task: T13 — Agentic concierge.
+
+## Session log — T13 (Agentic concierge)
+- Added `langgraph==1.3.3` (and transitive LangGraph/LangChain Core pins) in `backend/requirements.txt`; added `agent_provider`, `agent_max_tool_calls=8`, and `agent_timeout_seconds=15.0` in `backend/app/core/config.py` and `.env.example`.
+- Added `AgentRun` and `AgentAction` ORM models (`UNIQUE (hotel_id, action_id)`, nullable `stay_id`, redacted traces, token counts, latency) in `backend/app/agents/models.py`, registered in `backend/app/db/models.py`, and created Alembic migration `0012_add_agent_runs_and_actions` (plus `transaction_per_migration=True` in `backend/alembic/env.py` and `pool_recycle=45` in `backend/app/core/connections.py` for cloud pooler stability).
+- Built strict Pydantic tool schemas (`ConfigDict(extra="forbid")`, no model-controlled tenant ID or arbitrary SQL) and domain-service-backed tool executors (`search_policy`, `get_menu`, `get_order_status`, `create_service_request`, `prepare_food_order`, `confirm_food_order`, `check_availability`, `prepare_reservation`, `confirm_reservation`) in `backend/app/agents/schemas.py` and `backend/app/agents/tools.py` with server-enforced permission scopes (`guest` vs `public_booking`), PII redaction, and persistent `action_id` idempotency.
+- Implemented a LangGraph `StateGraph` supervisor + specialist nodes (`knowledge`, `operations`, `room_service`, `booking`, `respond`) in `backend/app/agents/graph.py` with configurable fake/OpenAI-compatible planner (`backend/app/agents/llm_adapter.py`), explicit confirmation binding (`prepare_* -> confirm_*`), clarifying questions, 8-tool step budget, timeout enforcement, and truthful partial success reporting.
+- Wired `POST /api/v1/guest/assistant/messages`, `POST /api/v1/public/{slug}/assistant/messages`, and `GET /api/v1/hotels/{hotel_id}/agent-runs` in `backend/app/agents/router.py` & `backend/app/main.py`; added AI Concierge chat & confirmation cards in `frontend/app/guest/page.tsx`, Public Booking Assistant in `frontend/app/booking/[slug]/page.tsx`, and redacted Agent Trace history in `frontend/app/owner/analytics/page.tsx`.
+- Added `backend/tests/test_agents_t13.py` (`test_guest_concierge_multi_intent_partial_success_idempotency_and_confirmation`, `test_agent_security_invalid_args_injection_unauthorized_budget_timeout_and_public_booking`) and updated `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
+- Verified end-to-end: `backend pytest -v` (`30 passed in 325.70s`), `alembic upgrade head` (`0011 -> 0012`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`, 15 routes).
+- Concepts learned: LangGraph `StateGraph` supervisor routing, server-side tool authorization boundaries, strict `extra="forbid"` tool schemas, confirmation-bound payload hashing, persistent action idempotency, step-budget/timeout caps, and per-migration transactions for remote DDL reliability.
+- Next task: T14 — Evaluation.
 

@@ -1,5 +1,6 @@
 """Import all SQLAlchemy ORM models so Base.metadata has complete table definitions."""
 
+import app.agents.models  # noqa: F401
 import app.modules.analytics.models  # noqa: F401
 import app.modules.auth.models  # noqa: F401
 import app.modules.automation.models  # noqa: F401

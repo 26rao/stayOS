@@ -67,6 +67,9 @@ class Settings(BaseModel):
     rag_chunk_target_tokens: int = Field(default=400, ge=50, le=2000)
     rag_chunk_overlap_tokens: int = Field(default=60, ge=0, le=500)
     rag_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    agent_provider: str = Field(default="fake")
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=20)
+    agent_timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
 
     @property
     def effective_supabase_jwks_url(self) -> str:
@@ -129,4 +132,7 @@ def get_settings() -> Settings:
         rag_chunk_target_tokens=int(os.getenv("RAG_CHUNK_TARGET_TOKENS", "400")),
         rag_chunk_overlap_tokens=int(os.getenv("RAG_CHUNK_OVERLAP_TOKENS", "60")),
         rag_max_upload_bytes=int(os.getenv("RAG_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))),
+        agent_provider=os.getenv("AGENT_PROVIDER", os.getenv("RAG_PROVIDER", "fake")).strip().lower(),
+        agent_max_tool_calls=int(os.getenv("AGENT_MAX_TOOL_CALLS", "8")),
+        agent_timeout_seconds=float(os.getenv("AGENT_TIMEOUT_SECONDS", "15.0")),
     )

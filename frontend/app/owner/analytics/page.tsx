@@ -62,6 +62,17 @@ interface FeedbackItem {
   created_at: string;
 }
 
+interface AgentRunItem {
+  id: string;
+  actor_scope: string;
+  status: string;
+  model: string;
+  latency_ms: number;
+  user_message_redacted: string;
+  actions: { action_id: string; tool: string; status: string }[];
+  created_at: string;
+}
+
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -80,21 +91,26 @@ export default function OwnerAnalyticsPage() {
   const [endDate, setEndDate] = useState(() => isoToday());
   const [metrics, setMetrics] = useState<AnalyticsData | null>(null);
   const [feedbackItems, setFeedbackItems] = useState<FeedbackItem[]>([]);
+  const [agentRuns, setAgentRuns] = useState<AgentRunItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(
     async (hotelId: string, start: string, end: string) => {
-      const [m, fb] = await Promise.all([
+      const [m, fb, runs] = await Promise.all([
         apiFetch<AnalyticsData>(
           `/api/v1/hotels/${hotelId}/analytics?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}`,
         ),
         apiFetch<{ items: FeedbackItem[] }>(
           `/api/v1/hotels/${hotelId}/feedback?limit=25`,
         ),
+        apiFetch<{ items: AgentRunItem[] }>(
+          `/api/v1/hotels/${hotelId}/agent-runs?limit=20`,
+        ),
       ]);
       setMetrics(m);
       setFeedbackItems(fb.items);
+      setAgentRuns(runs.items);
     },
     [],
   );
@@ -386,6 +402,39 @@ export default function OwnerAnalyticsPage() {
                 </ul>
               )}
             </div>
+          </section>
+
+          <section className="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 className="text-base font-semibold">AI Concierge Trace History</h2>
+            {agentRuns.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500">
+                No assistant runs recorded yet.
+              </p>
+            ) : (
+              <ul className="mt-2 divide-y divide-slate-200 text-xs">
+                {agentRuns.map((run) => (
+                  <li key={run.id} className="space-y-1 py-2">
+                    <div className="flex flex-wrap justify-between gap-2 font-medium">
+                      <span>
+                        [{run.actor_scope}] {run.status} · {run.model} ({run.latency_ms}ms)
+                      </span>
+                      <span className="text-slate-400">
+                        {new Date(run.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-slate-600">{run.user_message_redacted}</p>
+                    {run.actions.length > 0 && (
+                      <p className="text-slate-500">
+                        Tools:{" "}
+                        {run.actions
+                          .map((a) => `${a.tool}:${a.status}`)
+                          .join(", ")}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </>
       ) : null}

@@ -80,6 +80,30 @@ interface KnowledgeQueryOut {
   citations: KnowledgeCitation[];
 }
 
+interface AssistantPendingAction {
+  action_id: string;
+  tool: string;
+  summary: string;
+  total_paise?: number | null;
+}
+
+interface AssistantResponse {
+  run_id: string;
+  conversation_id: string;
+  status: string;
+  reply: string;
+  clarifying_questions: string[];
+  pending_actions: AssistantPendingAction[];
+  tool_calls_used: number;
+}
+
+interface ChatTurn {
+  role: "user" | "assistant";
+  text: string;
+  status?: string;
+  pendingActions?: AssistantPendingAction[];
+}
+
 export default function GuestHomePage() {
   const router = useRouter();
   const [guest, setGuest] = useState<GuestMe | null>(null);
@@ -99,6 +123,10 @@ export default function GuestHomePage() {
   const [policyAnswer, setPolicyAnswer] = useState<KnowledgeQueryOut | null>(
     null,
   );
+  const [assistantInput, setAssistantInput] = useState("");
+  const [assistantConvId, setAssistantConvId] = useState<string | null>(null);
+  const [assistantTurns, setAssistantTurns] = useState<ChatTurn[]>([]);
+  const [assistantBusy, setAssistantBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
@@ -571,6 +599,142 @@ export default function GuestHomePage() {
                 )}
               </div>
             )}
+          </section>
+
+          <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
+            <h2 className="text-base font-semibold">AI Stay Concierge</h2>
+            <p className="text-xs text-slate-500">
+              Ask policies, request towels/maintenance, check order status, or
+              prepare a room-service order (paid orders require your confirmation).
+            </p>
+            {assistantTurns.length > 0 && (
+              <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+                {assistantTurns.map((turn, idx) => (
+                  <div key={idx} className="space-y-1">
+                    <p
+                      className={
+                        turn.role === "user"
+                          ? "font-medium text-slate-900"
+                          : "whitespace-pre-line text-slate-700"
+                      }
+                    >
+                      <span className="mr-1.5 text-xs uppercase text-slate-400">
+                        {turn.role === "user" ? "You:" : `Concierge (${turn.status ?? "ok"}):`}
+                      </span>
+                      {turn.text}
+                    </p>
+                    {turn.pendingActions && turn.pendingActions.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {turn.pendingActions.map((act) => (
+                          <button
+                            key={act.action_id}
+                            type="button"
+                            disabled={assistantBusy}
+                            onClick={async () => {
+                              setAssistantBusy(true);
+                              setError(null);
+                              try {
+                                const res = await guestFetch<AssistantResponse>(
+                                  "/api/v1/guest/assistant/messages",
+                                  {
+                                    method: "POST",
+                                    body: JSON.stringify({
+                                      message: `Confirm ${act.action_id}`,
+                                      conversation_id: assistantConvId,
+                                      confirm_action_id: act.action_id,
+                                    }),
+                                  },
+                                );
+                                setAssistantConvId(res.conversation_id);
+                                setAssistantTurns((prev) => [
+                                  ...prev,
+                                  {
+                                    role: "assistant",
+                                    text: res.reply,
+                                    status: res.status,
+                                    pendingActions: res.pending_actions,
+                                  },
+                                ]);
+                                await syncGuestSnapshot();
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Confirmation failed",
+                                );
+                              } finally {
+                                setAssistantBusy(false);
+                              }
+                            }}
+                            className="rounded bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                          >
+                            Confirm: {act.summary}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const msg = assistantInput.trim();
+                if (!msg) return;
+                setError(null);
+                setAssistantBusy(true);
+                setAssistantTurns((prev) => [...prev, { role: "user", text: msg }]);
+                setAssistantInput("");
+                try {
+                  const res = await guestFetch<AssistantResponse>(
+                    "/api/v1/guest/assistant/messages",
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        message: msg,
+                        conversation_id: assistantConvId,
+                      }),
+                    },
+                  );
+                  setAssistantConvId(res.conversation_id);
+                  setAssistantTurns((prev) => [
+                    ...prev,
+                    {
+                      role: "assistant",
+                      text: res.reply,
+                      status: res.status,
+                      pendingActions: res.pending_actions,
+                    },
+                  ]);
+                  await syncGuestSnapshot();
+                } catch (err) {
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : "Concierge request failed",
+                  );
+                } finally {
+                  setAssistantBusy(false);
+                }
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                placeholder="e.g. What time is breakfast and please send extra towels"
+                value={assistantInput}
+                onChange={(e) => setAssistantInput(e.target.value)}
+                className="flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={assistantBusy}
+                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {assistantBusy ? "Sending..." : "Send"}
+              </button>
+            </form>
           </section>
         </>
       ) : null}

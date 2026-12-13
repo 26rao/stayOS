@@ -30,7 +30,7 @@ def build_db_engine(
     return create_engine(
         database_url,
         pool_pre_ping=True,
-        pool_recycle=120,
+        pool_recycle=45,
         pool_size=pool_size,
         max_overflow=max_overflow,
         connect_args={

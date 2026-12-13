@@ -43,7 +43,7 @@ def _reset_schema_to_empty(engine) -> None:
     with engine.begin() as conn:
         conn.execute(
             text(
-                "DROP TABLE IF EXISTS document_chunks, knowledge_documents, feedbacks, feedback_tokens, audit_logs, payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
+                "DROP TABLE IF EXISTS agent_actions, agent_runs, document_chunks, knowledge_documents, feedbacks, feedback_tokens, audit_logs, payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
             )
         )
 
@@ -67,8 +67,13 @@ def test_alembic_upgrade_from_empty_db_and_roundtrip(test_engine) -> None:
 
 def test_seed_twice_without_duplicates(test_engine) -> None:
     db_url = _get_test_db_url()
-    _reset_schema_to_empty(test_engine)
     command.upgrade(_alembic_config(db_url), "head")
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "TRUNCATE TABLE agent_actions, agent_runs, document_chunks, knowledge_documents, feedbacks, feedback_tokens, audit_logs, payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels CASCADE"
+            )
+        )
 
     SessionLocal = sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False)
     with SessionLocal() as session:
@@ -93,8 +98,13 @@ def test_seed_twice_without_duplicates(test_engine) -> None:
 
 def test_database_constraints_and_cross_tenant_isolation(test_engine) -> None:
     db_url = _get_test_db_url()
-    _reset_schema_to_empty(test_engine)
     command.upgrade(_alembic_config(db_url), "head")
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "TRUNCATE TABLE agent_actions, agent_runs, document_chunks, knowledge_documents, feedbacks, feedback_tokens, audit_logs, payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels CASCADE"
+            )
+        )
 
     SessionLocal = sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False)
     with SessionLocal() as session:
