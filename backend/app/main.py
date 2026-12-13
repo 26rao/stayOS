@@ -16,6 +16,7 @@ from app.modules.orders.router import router as orders_router
 from app.modules.realtime.router import router as realtime_router
 from app.modules.reservations.router import router as reservations_router
 from app.modules.stays.router import router as stays_router
+from app.rag.router import router as rag_router
 
 app = FastAPI(title="StayOS API")
 register_error_handlers(app)
@@ -68,3 +69,4 @@ app.include_router(automation_router, prefix="/api/v1")
 app.include_router(billing_router, prefix="/api/v1")
 app.include_router(inventory_router, prefix="/api/v1")
 app.include_router(analytics_router, prefix="/api/v1")
+app.include_router(rag_router, prefix="/api/v1")

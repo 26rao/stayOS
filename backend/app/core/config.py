@@ -58,6 +58,15 @@ class Settings(BaseModel):
     supabase_jwt_audience: str = Field(default="authenticated")
     supabase_jwt_secret: str = Field(default="")
     razorpay_webhook_secret: str = Field(default="")
+    rag_provider: str = Field(default="fake")
+    rag_api_base_url: str = Field(default="https://api.openai.com/v1")
+    rag_api_key: str = Field(default="")
+    rag_embedding_model: str = Field(default="text-embedding-3-small")
+    rag_chat_model: str = Field(default="gpt-4o-mini")
+    rag_embedding_dim: int = Field(default=384, ge=64, le=3072)
+    rag_chunk_target_tokens: int = Field(default=400, ge=50, le=2000)
+    rag_chunk_overlap_tokens: int = Field(default=60, ge=0, le=500)
+    rag_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
 
     @property
     def effective_supabase_jwks_url(self) -> str:
@@ -111,4 +120,13 @@ def get_settings() -> Settings:
         supabase_jwt_audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated"),
         supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", ""),
         razorpay_webhook_secret=os.getenv("RAZORPAY_WEBHOOK_SECRET", ""),
+        rag_provider=os.getenv("RAG_PROVIDER", "fake").strip().lower(),
+        rag_api_base_url=os.getenv("RAG_API_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/"),
+        rag_api_key=os.getenv("RAG_API_KEY", "").strip(),
+        rag_embedding_model=os.getenv("RAG_EMBEDDING_MODEL", "text-embedding-3-small").strip(),
+        rag_chat_model=os.getenv("RAG_CHAT_MODEL", "gpt-4o-mini").strip(),
+        rag_embedding_dim=int(os.getenv("RAG_EMBEDDING_DIM", "384")),
+        rag_chunk_target_tokens=int(os.getenv("RAG_CHUNK_TARGET_TOKENS", "400")),
+        rag_chunk_overlap_tokens=int(os.getenv("RAG_CHUNK_OVERLAP_TOKENS", "60")),
+        rag_max_upload_bytes=int(os.getenv("RAG_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))),
     )

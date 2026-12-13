@@ -10,3 +10,4 @@ import app.modules.orders.models  # noqa: F401
 import app.modules.realtime.models  # noqa: F401
 import app.modules.reservations.models  # noqa: F401
 import app.modules.stays.models  # noqa: F401
+import app.rag.models  # noqa: F401

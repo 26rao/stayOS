@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T11 completed and verified.
-Next task: T12 — RAG ingestion and retrieval.
+Status: T01–T12 completed and verified.
+Next task: T13 — Agentic concierge.
 
 ## Session log
 
@@ -215,5 +215,14 @@ Next task: T12 — RAG ingestion and retrieval.
 - Added `backend/tests/test_analytics_t11.py` (`test_owner_inventory_crud_adjustments_audit_and_rbac`, `test_post_checkout_feedback_token_lifecycle_and_owner_analytics_kpis`) and updated table reset lists in `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
 - Verified end-to-end: `backend pytest -v` (`26 passed, 1 warning in 542.36s`), `alembic upgrade head` (`0009 -> 0010`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`).
 - Concepts learned: SQL window-overlap date math (`GREATEST`/`LEAST`), nightly accrued revenue recognition excluding cancelled bookings, zero-denominator null KPI handling, row-locked inventory adjustments with `InventoryMovement` + `AuditLog`, and scoped single-use post-checkout feedback tokens.
-- Next task: T12 — RAG ingestion and retrieval.
+
+## Session log — T12 (RAG ingestion and retrieval)
+- Added `pgvector==0.5.1`, `pypdf==7.3.1`, and `python-multipart==0.0.34` in `backend/requirements.txt` and added configurable `rag_*` settings in `backend/app/core/config.py` and `.env.example` (defaulting `RAG_PROVIDER=fake` so tests require zero external API keys while supporting `openai_compatible`).
+- Added `KnowledgeDocument` and `DocumentChunk` ORM models (`Vector(384)`, HNSW `vector_cosine_ops` index, GIN `to_tsvector('english', text)` index, `UNIQUE (hotel_id, title, version)`, `UNIQUE (document_id, chunk_index)`) in `backend/app/rag/models.py`, registered in `backend/app/db/models.py`, and created Alembic migration `0011_add_knowledge_rag` (applied to both dev and test Supabase DBs).
+- Implemented safe PDF/UTF-8 text parsing (`backend/app/rag/parser.py`, size limits, magic-byte check, no arbitrary URL fetching), ~400-token / 60-overlap page-preserving chunking (`backend/app/rag/chunker.py`), configurable fake/OpenAI-compatible providers (`backend/app/rag/providers.py`), and hybrid pgvector cosine + PostgreSQL OR full-text search with Reciprocal Rank Fusion (`k=60`), prompt-injection sanitization, live-price/availability abstention guard, document versioning, and hard chunk deletion (`backend/app/rag/service.py`, `backend/app/rag/router.py`, wired into `backend/app/main.py`).
+- Added Owner Knowledge UI (`frontend/app/owner/knowledge/page.tsx`), Guest Policy Q&A panel (`frontend/app/guest/page.tsx`), FormData upload header handling in `frontend/lib/api.ts`, and home link in `frontend/app/page.tsx`.
+- Added `backend/tests/test_rag_t12.py` (`test_rag_chunking_limits_file_validation_and_versioning`, `test_rag_known_answer_no_answer_deleted_doc_malicious_instruction_and_cross_tenant`) and updated table reset lists in `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
+- Verified end-to-end: `backend pytest -v` (`28 passed, 1 warning in 536.55s`), `alembic upgrade head` (`0010 -> 0011`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`).
+- Concepts learned: Token-window chunking with overlap and page provenance, pgvector HNSW cosine search (`<=>`), PostgreSQL OR full-text search vs strict AND `plainto_tsquery`, Reciprocal Rank Fusion (RRF), untrusted-document prompt-injection defense, and abstention guarantees.
+- Next task: T13 — Agentic concierge.
 

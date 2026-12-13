@@ -66,6 +66,20 @@ interface InvoiceOut {
   lines: InvoiceLineOut[];
 }
 
+interface KnowledgeCitation {
+  chunk_id: string;
+  title: string;
+  version: number;
+  page: number;
+  snippet: string;
+}
+
+interface KnowledgeQueryOut {
+  answer: string;
+  abstained: boolean;
+  citations: KnowledgeCitation[];
+}
+
 export default function GuestHomePage() {
   const router = useRouter();
   const [guest, setGuest] = useState<GuestMe | null>(null);
@@ -80,6 +94,11 @@ export default function GuestHomePage() {
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
   const [requesting, setRequesting] = useState(false);
+  const [policyQuestion, setPolicyQuestion] = useState("");
+  const [askingPolicy, setAskingPolicy] = useState(false);
+  const [policyAnswer, setPolicyAnswer] = useState<KnowledgeQueryOut | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
@@ -490,6 +509,69 @@ export default function GuestHomePage() {
               </div>
             </section>
           )}
+
+          <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
+            <h2 className="text-base font-semibold">Hotel Guide &amp; Policies</h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!policyQuestion.trim()) return;
+                setError(null);
+                setAskingPolicy(true);
+                try {
+                  const res = await guestFetch<KnowledgeQueryOut>(
+                    "/api/v1/guest/knowledge/query",
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        query: policyQuestion.trim(),
+                        top_k: 5,
+                      }),
+                    },
+                  );
+                  setPolicyAnswer(res);
+                } catch (err) {
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not query hotel documents",
+                  );
+                } finally {
+                  setAskingPolicy(false);
+                }
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                placeholder="Ask about Wi-Fi, breakfast, checkout..."
+                value={policyQuestion}
+                onChange={(e) => setPolicyQuestion(e.target.value)}
+                className="flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={askingPolicy}
+                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              >
+                {askingPolicy ? "Asking..." : "Ask"}
+              </button>
+            </form>
+            {policyAnswer && (
+              <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-3 text-sm">
+                <p>{policyAnswer.answer}</p>
+                {policyAnswer.citations.length > 0 && (
+                  <ul className="space-y-1 border-t border-slate-200 pt-2 text-xs text-slate-600">
+                    {policyAnswer.citations.map((c) => (
+                      <li key={c.chunk_id}>
+                        Source: {c.title} (v{c.version}, p.{c.page})
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </section>
         </>
       ) : null}
     </main>
