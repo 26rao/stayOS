@@ -1,6 +1,6 @@
 # StayOS progress
-Status: T01–T10 completed and verified.
-Next task: T11 — Inventory, feedback and analytics.
+Status: T01–T11 completed and verified.
+Next task: T12 — RAG ingestion and retrieval.
 
 ## Session log
 
@@ -205,5 +205,15 @@ Next task: T11 — Inventory, feedback and analytics.
 - Added `backend/tests/test_billing_t10.py` (`test_billing_totals_duplicate_payments_unpaid_checkout_and_session_revocation`, `test_razorpay_test_order_and_signed_webhook_verification_and_dedupe`) and updated table reset lists in `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
 - Verified end-to-end: `backend pytest -v` (`24 passed, 1 warning in 469.77s`), `alembic upgrade head` (`0008 -> 0009`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`).
 - Concepts learned: Idempotent line aggregation (`UNIQUE (invoice_id, source_type, source_id)`), invoice state machine immutability (`draft -> finalized -> paid`), owner-only settlement overrides with audit reasons, HMAC-SHA256 webhook verification with `provider_event_id` dedupe, and explicit `session.flush()` under `autoflush=False`.
-- Next task: T11 — Inventory, feedback and analytics.
+
+## Session log — T11 (Inventory, feedback and analytics)
+- Added `AuditLog`, `FeedbackToken`, and `Feedback` ORM models in `backend/app/modules/analytics/models.py`, registered in `backend/app/db/models.py`, and created Alembic migration `0010_add_feedback_and_audit_logs` (applied cleanly to both dev and test Supabase databases).
+- Implemented owner inventory CRUD, movement tracking, and audit logging in `backend/app/modules/inventory/` (`GET /api/v1/hotels/{id}/inventory`, `POST`, `PATCH`, `POST .../adjust` with `Idempotency-Key` support and negative-stock rejection, `GET .../movements`, `DELETE` guarded against referenced items) and `GET /api/v1/hotels/{id}/audit-logs`.
+- Implemented post-checkout scoped expiring feedback links & public submission (`FeedbackToken` SHA-256 hashing + `Feedback` `UNIQUE (stay_id)`): automatic `feedback_token` creation at checkout in `backend/app/modules/billing/service.py` (plus `billing.checkout_override` audit logging), `POST /api/v1/hotels/{id}/stays/{id}/feedback-link`, `GET /api/v1/public/feedback`, `POST /api/v1/public/feedback`, and `GET /api/v1/hotels/{id}/feedback`.
+- Implemented SQL-aggregated owner KPI analytics in `backend/app/modules/analytics/service.py` (`GET /api/v1/hotels/{id}/analytics?start_date=&end_date=`): nightly accrued revenue recognition excluding `cancelled` bookings, Occupancy, ADR, RevPAR with `null` on zero denominator, F&B delivered revenue, task response/completion avg seconds (`EXTRACT(EPOCH ...)`), ratings, and low-stock summary.
+- Wired `inventory_router` and `analytics_router` in `backend/app/main.py`; added `frontend/app/owner/inventory/page.tsx`, `frontend/app/owner/analytics/page.tsx`, `frontend/app/feedback/page.tsx`, feedback link display on `frontend/app/staff/billing/[stayId]/page.tsx`, and home navigation links in `frontend/app/page.tsx`.
+- Added `backend/tests/test_analytics_t11.py` (`test_owner_inventory_crud_adjustments_audit_and_rbac`, `test_post_checkout_feedback_token_lifecycle_and_owner_analytics_kpis`) and updated table reset lists in `backend/tests/conftest.py` and `backend/tests/test_db_t02.py`.
+- Verified end-to-end: `backend pytest -v` (`26 passed, 1 warning in 542.36s`), `alembic upgrade head` (`0009 -> 0010`), `frontend npm run typecheck` (`tsc --noEmit`), and `frontend npm run build` (`next build`).
+- Concepts learned: SQL window-overlap date math (`GREATEST`/`LEAST`), nightly accrued revenue recognition excluding cancelled bookings, zero-denominator null KPI handling, row-locked inventory adjustments with `InventoryMovement` + `AuditLog`, and scoped single-use post-checkout feedback tokens.
+- Next task: T12 — RAG ingestion and retrieval.
 

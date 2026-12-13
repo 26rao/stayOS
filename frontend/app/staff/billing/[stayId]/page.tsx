@@ -54,6 +54,7 @@ function BillingCheckoutView() {
   const [payRef, setPayRef] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
   const [checkedOutMsg, setCheckedOutMsg] = useState<string | null>(null);
+  const [feedbackToken, setFeedbackToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -146,6 +147,7 @@ function BillingCheckoutView() {
       const res = await apiFetch<{
         room_number: string;
         sessions_revoked: number;
+        feedback_token?: string | null;
       }>(`/api/v1/hotels/${hotelId}/stays/${stayId}/check-out`, {
         method: "POST",
         body: JSON.stringify({
@@ -156,6 +158,7 @@ function BillingCheckoutView() {
       setCheckedOutMsg(
         `Checked out Room ${res.room_number}. Revoked ${res.sessions_revoked} guest session(s) and created cleaning task.`,
       );
+      setFeedbackToken(res.feedback_token ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Check-out failed");
     }
@@ -187,9 +190,20 @@ function BillingCheckoutView() {
       )}
 
       {checkedOutMsg && (
-        <p className="rounded-md bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
-          {checkedOutMsg}
-        </p>
+        <div className="space-y-1 rounded-md bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
+          <p>{checkedOutMsg}</p>
+          {feedbackToken && (
+            <p className="text-xs">
+              Post-checkout feedback link:{" "}
+              <Link
+                href={`/feedback?token=${encodeURIComponent(feedbackToken)}`}
+                className="underline"
+              >
+                Open feedback form
+              </Link>
+            </p>
+          )}
+        </div>
       )}
 
       {loading ? (

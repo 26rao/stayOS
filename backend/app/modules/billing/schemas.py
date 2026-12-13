@@ -72,6 +72,7 @@ class CheckOutOut(BaseModel):
     sessions_revoked: int
     cleaning_task_id: uuid.UUID
     invoice_status: InvoiceStatusLiteral
+    feedback_token: str | None = None
 
 
 class RazorpayTestOrderOut(BaseModel):

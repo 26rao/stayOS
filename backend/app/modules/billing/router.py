@@ -89,6 +89,7 @@ def post_check_out(
         hotel_id=ctx.hotel_id,
         stay_id=stay_id,
         actor_role=ctx.role,
+        actor_auth_user_id=ctx.user.user_id,
         settlement_override=req.settlement_override,
         override_reason=req.override_reason,
     )

@@ -22,7 +22,7 @@ def migrated_test_engine():
     with engine.begin() as conn:
         conn.execute(
             text(
-                "DROP TABLE IF EXISTS payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
+                "DROP TABLE IF EXISTS feedbacks, feedback_tokens, audit_logs, payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
             )
         )
     cfg = Config("alembic.ini")

@@ -13,6 +13,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.modules.analytics.service import (
+    create_feedback_token_row,
+    record_audit_log,
+)
 from app.modules.billing.models import Invoice, InvoiceLine, Payment
 from app.modules.billing.schemas import (
     CheckOutOut,
@@ -372,6 +376,7 @@ def check_out_stay(
     hotel_id: uuid.UUID,
     stay_id: uuid.UUID,
     actor_role: str,
+    actor_auth_user_id: uuid.UUID | None = None,
     settlement_override: bool = False,
     override_reason: str | None = None,
 ) -> CheckOutOut:
@@ -485,6 +490,30 @@ def check_out_stay(
         version=1,
     )
 
+    if settlement_override and not is_settled:
+        record_audit_log(
+            session,
+            hotel_id=hotel_id,
+            actor_auth_user_id=actor_auth_user_id,
+            actor_role=actor_role,
+            action="billing.checkout_override",
+            entity_type="stay",
+            entity_id=stay.id,
+            metadata={
+                "invoice_id": str(invoice.id),
+                "total_paise": invoice.total_paise,
+                "captured_paise": int(captured_sum),
+                "override_reason": (override_reason or "").strip(),
+            },
+        )
+
+    _fb_row, raw_feedback_token = create_feedback_token_row(
+        session,
+        hotel_id=hotel_id,
+        stay_id=stay.id,
+        now_utc=now_utc,
+    )
+
     session.commit()
     dispatch_inline_if_enabled(session)
 
@@ -497,6 +526,7 @@ def check_out_stay(
         sessions_revoked=sessions_revoked,
         cleaning_task_id=cleaning_task.id,
         invoice_status=invoice.status,  # type: ignore[arg-type]
+        feedback_token=raw_feedback_token,
     )
 
 
