@@ -19,6 +19,7 @@ export class ApiError extends Error {
 
 const TOKEN_STORAGE_KEY = "stayos_access_token";
 const GUEST_TOKEN_STORAGE_KEY = "stayos_guest_token";
+const GUEST_CSRF_STORAGE_KEY = "stayos_csrf_token";
 
 export function getApiBaseUrl(): string {
   return (
@@ -58,6 +59,18 @@ export function setGuestToken(token: string): void {
 export function clearGuestToken(): void {
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
+    window.sessionStorage.removeItem(GUEST_CSRF_STORAGE_KEY);
+  }
+}
+
+export function getCsrfToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.sessionStorage.getItem(GUEST_CSRF_STORAGE_KEY);
+}
+
+export function setCsrfToken(token: string): void {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(GUEST_CSRF_STORAGE_KEY, token);
   }
 }
 
@@ -94,7 +107,7 @@ export async function guestFetch<T>(
     ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
     !headers.has("X-CSRF-Token")
   ) {
-    const csrf = getCookie("stayos_csrf_token");
+    const csrf = getCookie("stayos_csrf_token") || getCsrfToken();
     if (csrf) {
       headers.set("X-CSRF-Token", csrf);
     }

@@ -52,6 +52,7 @@ class Settings(BaseModel):
     outbox_inline_publish: bool = Field(default=False)
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     frontend_base_url: str = Field(default="http://localhost:3000")
+    cookie_samesite: str = Field(default="auto")
     supabase_url: str = Field(default="")
     supabase_jwks_url: str = Field(default="")
     supabase_jwt_issuer: str = Field(default="")
@@ -94,6 +95,24 @@ class Settings(BaseModel):
             for o in self.cors_origins
             if o.strip() and o.strip() != "*"
         ]
+
+    @property
+    def effective_cookie_samesite(self) -> str:
+        raw = self.cookie_samesite.strip().lower()
+        if raw in ("lax", "none", "strict"):
+            return raw
+        if self.frontend_base_url.strip().lower().startswith("https://") or any(
+            o.lower().startswith("https://") for o in self.effective_cors_origins
+        ):
+            return "none"
+        return "lax"
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        return (
+            self.app_env.strip().lower() == "production"
+            or self.effective_cookie_samesite == "none"
+        )
 
     @property
     def effective_supabase_jwks_url(self) -> str:
@@ -184,6 +203,7 @@ def get_settings() -> Settings:
         outbox_inline_publish=os.getenv("OUTBOX_INLINE_PUBLISH", "false").strip().lower() == "true",
         cors_origins=origins,
         frontend_base_url=os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").strip().rstrip("/"),
+        cookie_samesite=os.getenv("COOKIE_SAMESITE", "auto").strip().lower(),
         supabase_url=os.getenv("SUPABASE_URL", ""),
         supabase_jwks_url=os.getenv("SUPABASE_JWKS_URL", ""),
         supabase_jwt_issuer=os.getenv("SUPABASE_JWT_ISSUER", ""),

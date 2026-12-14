@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 
-import { apiFetch, guestFetch, setGuestToken } from "@/lib/api";
+import { apiFetch, guestFetch, setCsrfToken, setGuestToken } from "@/lib/api";
 
 interface RoomAccessInfo {
   hotel_name: string;
@@ -14,6 +14,7 @@ interface RoomAccessInfo {
 
 interface ExchangeResult {
   session_token: string;
+  csrf_token?: string | null;
 }
 
 function GuestAccessForm() {
@@ -61,6 +62,9 @@ function GuestAccessForm() {
         },
       );
       setGuestToken(res.session_token);
+      if (res.csrf_token) {
+        setCsrfToken(res.csrf_token);
+      }
       router.push("/guest");
     } catch (err) {
       setError(

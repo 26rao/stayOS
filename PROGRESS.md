@@ -287,3 +287,12 @@ Next task: None (MVP T01–T16 complete; ready for pilot review & hosted deploym
   - Live sequential held-out eval (`run_eval.py --split heldout --paid`): `1.0` Recall@5, `1.0` Answerability, `0.75` Groundedness; `langgraph_routed` vs `single_agent_baseline` Tool Acc `0.6667` vs `0.5556`, Exact Arg Acc `0.375` vs `0.3125`, Verified DB Completion `0.6` vs `0.4667`, `0.3333` Unauth Rejection (`57` requests, `34,111` total tokens, `0` `429`s, `$0.0`).
   - Targeted regression tests (`tests/test_groq_integration.py`, `test_eval_t14.py`, `test_agents_t13.py`, `test_rag_t12.py`): **`10 passed in 514.80s`**.
 
+### Free Portfolio Deployment Prep (Vercel Hobby + Render Free + Supabase + Upstash + Groq)
+- Date: 2026-12-14
+- Scope: Configured Render Free Web Service (`render.yaml`, `$PORT`, `OUTBOX_INLINE_PUBLISH=true`, `RAG_EMBEDDING_PROVIDER=fake` within `512 MB` RAM limit) while preserving multi-service worker topology in `render.production.yaml`; added automatic cross-site `SameSite=None; Secure` + frontend `csrf_token` session storage for Vercel <-> Render requests; created `docs/deployment.md`.
+- Files changed: `.env.example`, `render.yaml`, `render.production.yaml`, `backend/Dockerfile`, `backend/app/core/config.py`, `backend/app/modules/stays/router.py`, `frontend/lib/api.ts`, `frontend/app/guest/access/page.tsx`, `backend/tests/test_free_deployment.py`, `docs/deployment.md`.
+- Verification:
+  - `secret_scan.py`: `0` findings across tracked files.
+  - Backend deployment/security suite (`tests/test_free_deployment.py`, `test_stays_t05.py`, `test_hardening_t15.py`, `test_deploy_t16.py`, `test_health.py`): **`15 passed in 105.75s`**.
+  - Frontend (`NEXT_PUBLIC_API_BASE_URL=https://stayos-api.onrender.com`): `npm run typecheck`, `npm run build` (`15/15` routes), and Playwright `core-journey.spec.ts` (`1/1` passed in `2.6s`).
+

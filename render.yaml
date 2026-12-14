@@ -1,24 +1,44 @@
+# Free Portfolio Deployment Blueprint for Render Free Web Service (512 MB RAM).
+# Background Celery worker & Beat run locally against hosted Supabase + Upstash during demos.
+# For the future paid multi-service worker + Beat topology, see render.production.yaml.
 services:
   - type: web
     name: stayos-api
     runtime: python
-    plan: starter
+    plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    preDeployCommand: alembic upgrade head
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /health/ready
     envVars:
       - key: APP_ENV
         value: production
       - key: LOG_LEVEL
         value: INFO
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
       - key: OUTBOX_INLINE_PUBLISH
-        value: "false"
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: auto
       - key: RAG_PROVIDER
-        value: fake
+        value: groq
       - key: AGENT_PROVIDER
+        value: groq
+      - key: RAG_EMBEDDING_PROVIDER
         value: fake
+      - key: RAG_CHAT_MODEL
+        value: openai/gpt-oss-120b
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: RATE_LIMIT_AI_PER_MINUTE
+        value: "12"
+      - key: LLM_SESSION_REQUEST_BUDGET
+        value: "200"
+      - key: LLM_SESSION_TOKEN_BUDGET
+        value: "100000"
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
@@ -31,37 +51,7 @@ services:
         sync: false
       - key: SUPABASE_JWT_AUDIENCE
         value: authenticated
+      - key: LLM_API
+        sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
-        sync: false
-
-  - type: worker
-    name: stayos-worker
-    runtime: python
-    plan: starter
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: celery -A app.workflows.celery_app worker --loglevel=info --concurrency=2
-    envVars:
-      - key: APP_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false
-      - key: SUPABASE_URL
-        sync: false
-
-  - type: worker
-    name: stayos-scheduler
-    runtime: python
-    plan: starter
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: celery -A app.workflows.celery_app beat --loglevel=info
-    envVars:
-      - key: APP_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
         sync: false

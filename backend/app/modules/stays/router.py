@@ -129,14 +129,15 @@ def post_exchange_guest_session(
     )
     settings = get_settings()
     csrf_token = secrets.token_urlsafe(24)
-    is_prod = settings.app_env == "production"
+    cookie_secure = settings.effective_cookie_secure
+    cookie_samesite = settings.effective_cookie_samesite
     cookie_expires = _utc_cookie_expires(out.expires_at)
     response.set_cookie(
         key=GUEST_SESSION_COOKIE_NAME,
         value=session_token,
         httponly=True,
-        samesite="lax",
-        secure=is_prod,
+        samesite=cookie_samesite,
+        secure=cookie_secure,
         expires=cookie_expires,
         path="/",
     )
@@ -144,8 +145,8 @@ def post_exchange_guest_session(
         key=CSRF_COOKIE_NAME,
         value=csrf_token,
         httponly=False,
-        samesite="lax",
-        secure=is_prod,
+        samesite=cookie_samesite,
+        secure=cookie_secure,
         expires=cookie_expires,
         path="/",
     )
