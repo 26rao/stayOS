@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
@@ -104,6 +105,13 @@ def get_room_access_info(
     return get_public_room_access_info(db, slug=slug, room_number=room_number)
 
 
+def _utc_cookie_expires(expires_at: datetime) -> datetime:
+    """Normalize DB-returned datetimes (e.g. ZoneInfo('Etc/UTC')) to timezone.utc for Starlette set_cookie."""
+    if expires_at.tzinfo is None:
+        return expires_at.replace(tzinfo=timezone.utc)
+    return expires_at.astimezone(timezone.utc)
+
+
 @router.post(
     "/guest/session/exchange",
     response_model=GuestSessionExchangeOut,
@@ -122,13 +130,14 @@ def post_exchange_guest_session(
     settings = get_settings()
     csrf_token = secrets.token_urlsafe(24)
     is_prod = settings.app_env == "production"
+    cookie_expires = _utc_cookie_expires(out.expires_at)
     response.set_cookie(
         key=GUEST_SESSION_COOKIE_NAME,
         value=session_token,
         httponly=True,
         samesite="lax",
         secure=is_prod,
-        expires=out.expires_at,
+        expires=cookie_expires,
         path="/",
     )
     response.set_cookie(
@@ -137,7 +146,7 @@ def post_exchange_guest_session(
         httponly=False,
         samesite="lax",
         secure=is_prod,
-        expires=out.expires_at,
+        expires=cookie_expires,
         path="/",
     )
     out.csrf_token = csrf_token

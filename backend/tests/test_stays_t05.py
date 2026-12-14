@@ -3,12 +3,14 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import jwt
 import pytest
 from alembic import command
 from alembic.config import Config
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import Response
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import sessionmaker
@@ -22,6 +24,8 @@ from app.modules.auth.service import onboard_hotel_member
 from app.modules.hotels.models import Hotel, Room, RoomType
 from app.modules.reservations.models import Guest, Reservation
 from app.modules.stays.models import GuestSession, Stay
+from app.modules.stays.router import _utc_cookie_expires
+from app.modules.stays.schemas import GuestSessionExchangeOut
 from app.modules.stays.service import hash_guest_token
 
 
@@ -164,9 +168,16 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
     def _override_db():
         s = SessionLocal()
         try:
+            # Force Postgres session timezone to Etc/UTC so psycopg returns ZoneInfo('Etc/UTC')
+            # identically to Linux CI containers, catching usegmt cookie bugs on Windows too.
+            s.execute(text("SET TIME ZONE 'Etc/UTC'"))
             yield s
         finally:
-            s.close()
+            try:
+                s.rollback()
+                s.execute(text("SET TIME ZONE 'UTC'"))
+            finally:
+                s.close()
 
     app.dependency_overrides[get_db] = _override_db
     try:
@@ -371,5 +382,75 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
             ).status_code
             == 401
         )
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_cookie_expires_normalization_accepts_zoneinfo_etc_utc_and_non_utc() -> None:
+    """Regression: Starlette set_cookie(..., usegmt=True) rejects ZoneInfo('Etc/UTC')."""
+    base_utc = datetime(2026, 12, 20, 18, 29, 59, tzinfo=timezone.utc)
+    variants = [
+        base_utc,
+        base_utc.astimezone(ZoneInfo("Etc/UTC")),
+        base_utc.astimezone(ZoneInfo("Asia/Kolkata")),
+        base_utc.replace(tzinfo=None),
+    ]
+    for dt in variants:
+        normalized = _utc_cookie_expires(dt)
+        assert normalized.tzinfo is timezone.utc
+        assert int(normalized.timestamp()) == int(base_utc.timestamp())
+
+        resp = Response()
+        resp.set_cookie(
+            key="stayos_guest_session",
+            value="tok",
+            httponly=True,
+            samesite="lax",
+            expires=normalized,
+            path="/",
+        )
+        hdr = resp.headers.get("set-cookie", "")
+        assert "expires=Sun, 20 Dec 2026 18:29:59 GMT" in hdr
+
+
+def test_guest_session_exchange_handles_zoneinfo_etc_utc_from_db(monkeypatch) -> None:
+    """End-to-end route regression when exchange_guest_credential returns ZoneInfo('Etc/UTC')."""
+    etc_expiry = datetime(2026, 12, 21, 18, 29, 59, tzinfo=ZoneInfo("Etc/UTC"))
+    fake_out = GuestSessionExchangeOut(
+        session_token="opaque-session-tok",
+        expires_at=etc_expiry,
+        stay_id=uuid.uuid4(),
+        hotel_id=uuid.uuid4(),
+        hotel_name="Banyan Demo",
+        room_number="203",
+    )
+    monkeypatch.setattr(
+        "app.modules.stays.router.exchange_guest_credential",
+        lambda *_args, **_kwargs: (fake_out, "opaque-session-tok"),
+    )
+    monkeypatch.setattr(
+        "app.modules.stays.router.get_settings",
+        lambda: Settings(app_env="production", rate_limit_enabled=False),
+    )
+    monkeypatch.setattr(
+        "app.core.security.get_settings",
+        lambda: Settings(app_env="production", rate_limit_enabled=False),
+    )
+    app.dependency_overrides[get_db] = lambda: SimpleNamespace()
+    try:
+        client = TestClient(app)
+        res = client.post(
+            "/api/v1/guest/session/exchange",
+            json={"credential": "cred-zoneinfo", "hotel_slug": "banyan", "room_number": "203"},
+        )
+        assert res.status_code == 200
+        set_cookies = res.headers.get_list("set-cookie")
+        assert len(set_cookies) == 2
+        for hdr in set_cookies:
+            assert "Mon, 21 Dec 2026 18:29:59 GMT" in hdr
+            assert "Secure" in hdr
+            assert "SameSite=lax" in hdr
+        assert any("stayos_guest_session=" in h and "HttpOnly" in h for h in set_cookies)
+        assert any("stayos_csrf_token=" in h and "HttpOnly" not in h for h in set_cookies)
     finally:
         app.dependency_overrides.clear()

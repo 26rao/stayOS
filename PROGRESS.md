@@ -269,3 +269,9 @@ Next task: None (MVP T01–T16 complete; ready for pilot review & hosted deploym
 - Concepts learned: Release-step DB migrations (`preDeployCommand`), worker/beat topology parity, fail-fast production guards on destructive demo resets, deterministic PDF fixture ingestion for live demos, and pilot legal/tax/privacy gating.
 - Blockers / user release steps: No PaaS CLI tokens (Render/Vercel) in session environment; connect GitHub `main` to Vercel (frontend) and Render (`render.yaml` Blueprint) with secret env vars configured in platform dashboards for external hosted URLs.
 
+### CI Hotfix — Cookie Expiration UTC Normalization
+- Date: 2026-12-14
+- Root cause: PostgreSQL containers configured with `Etc/UTC` return `ZoneInfo('Etc/UTC')` via `psycopg`, which failed Starlette's `set_cookie(..., usegmt=True)` check (`email.utils.format_datetime` requires exact `datetime.timezone.utc`).
+- Files changed: `backend/app/modules/stays/router.py`, `backend/app/modules/stays/service.py`, `backend/tests/test_stays_t05.py`.
+- Verification: `secret_scan.py` passed (`0` secrets); full `pytest -v` passed **`37/37`** (`1110.29s`, including `SET TIME ZONE 'Etc/UTC'` and `ZoneInfo` cookie regression tests); frontend `typecheck`, `next build`, and Playwright `core-journey.spec.ts` passed (`1/1` in `7.7s`).
+

@@ -238,10 +238,15 @@ def exchange_guest_credential(
     )
     session.commit()
     session.refresh(guest_session)
+    expires_at_utc = (
+        guest_session.expires_at.replace(tzinfo=timezone.utc)
+        if guest_session.expires_at.tzinfo is None
+        else guest_session.expires_at.astimezone(timezone.utc)
+    )
 
     out = GuestSessionExchangeOut(
         session_token=session_token,
-        expires_at=guest_session.expires_at,
+        expires_at=expires_at_utc,
         stay_id=stay.id,
         hotel_id=hotel.id,
         hotel_name=hotel.name,
