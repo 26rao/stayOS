@@ -1,0 +1,88 @@
+{
+  "generated_at_utc": "2026-12-14T06:24:21.990245+00:00",
+  "split": "heldout",
+  "total_scenarios": 26,
+  "dev_scenarios": 0,
+  "heldout_scenarios": 26,
+  "paid_evaluation": true,
+  "versions": {
+    "prompt_version": "stayos-eval-v1",
+    "rag_provider": "groq",
+    "agent_provider": "groq",
+    "embedding_model_version": "sentence-transformers/all-MiniLM-L6-v2-384",
+    "routed_agent_model": "openai/gpt-oss-120b"
+  },
+  "rag_comparison": {
+    "keyword_only": {
+      "mode": "keyword_only",
+      "cases_evaluated": 8,
+      "recall_at_5": 1.0,
+      "answerability_accuracy": 1.0,
+      "mean_groundedness": 0.75,
+      "mean_latency_ms": 2871.5,
+      "p95_latency_ms": 5096.64,
+      "embedding_model_version": "sentence-transformers/all-MiniLM-L6-v2-384"
+    },
+    "vector_only": {
+      "mode": "vector_only",
+      "cases_evaluated": 8,
+      "recall_at_5": 1.0,
+      "answerability_accuracy": 1.0,
+      "mean_groundedness": 0.75,
+      "mean_latency_ms": 4055.19,
+      "p95_latency_ms": 5333.36,
+      "embedding_model_version": "sentence-transformers/all-MiniLM-L6-v2-384"
+    },
+    "hybrid_rrf": {
+      "mode": "hybrid_rrf",
+      "cases_evaluated": 8,
+      "recall_at_5": 1.0,
+      "answerability_accuracy": 1.0,
+      "mean_groundedness": 0.75,
+      "mean_latency_ms": 4209.59,
+      "p95_latency_ms": 5223.92,
+      "embedding_model_version": "sentence-transformers/all-MiniLM-L6-v2-384"
+    }
+  },
+  "agent_comparison": {
+    "single_agent_baseline": {
+      "architecture": "single_agent_baseline",
+      "model_version": "single-agent-flat-baseline-v1",
+      "cases_evaluated": 18,
+      "tool_accuracy": 0.5556,
+      "exact_argument_accuracy": 0.3125,
+      "verified_db_completion_rate": 0.4667,
+      "unauthorized_rejection_rate": 0.3333,
+      "mean_latency_ms": 4545.01,
+      "p95_latency_ms": 10545.01,
+      "prompt_tokens": 7777,
+      "completion_tokens": 1794,
+      "estimated_cost_usd": 0.0
+    },
+    "langgraph_routed": {
+      "architecture": "langgraph_routed",
+      "model_version": "openai/gpt-oss-120b",
+      "cases_evaluated": 18,
+      "tool_accuracy": 0.6667,
+      "exact_argument_accuracy": 0.375,
+      "verified_db_completion_rate": 0.6,
+      "unauthorized_rejection_rate": 0.3333,
+      "mean_latency_ms": 4891.95,
+      "p95_latency_ms": 15394.71,
+      "prompt_tokens": 7777,
+      "completion_tokens": 1793,
+      "estimated_cost_usd": 0.0
+    }
+  },
+  "llm_quota_metrics": {
+    "requests_made": 57,
+    "prompt_tokens": 28228,
+    "completion_tokens": 5883,
+    "total_tokens": 34111,
+    "rate_limit_429_count": 0,
+    "retries_used": 0,
+    "quota_exhausted": false,
+    "last_remaining_requests": 925,
+    "last_remaining_tokens": 7357
+  }
+}

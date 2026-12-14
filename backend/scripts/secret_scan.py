@@ -13,6 +13,7 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key_header", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("jwt_token", re.compile(r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
     ("openai_api_key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
+    ("groq_api_key", re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b")),
 )
 
 _ALLOWLIST_SUBSTRINGS = (
@@ -28,6 +29,7 @@ _ALLOWLIST_SUBSTRINGS = (
     "default:tok@eu1.upstash.io",
     "stayos_ci_password",
     "user:secretpw@db.example.com",
+    "gsk_test_dummy_key",
 )
 
 

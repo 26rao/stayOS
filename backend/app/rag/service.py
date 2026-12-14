@@ -281,13 +281,22 @@ def retrieve_knowledge_chunks(
     query_vector: list[float] | None,
     top_k: int,
     retrieval_mode: Literal["hybrid_rrf", "keyword_only", "vector_only"] = "hybrid_rrf",
+    embedding_model_version: str | None = None,
 ) -> list[RetrievedChunk]:
     candidate_limit = max(top_k * 4, 20)
 
-    # 1. pgvector cosine similarity search scoped strictly to hotel_id and ready docs
+    # 1. pgvector cosine similarity search scoped strictly to hotel_id, ready docs, and matching embedding model
     vec_rows = []
     if retrieval_mode in ("hybrid_rrf", "vector_only") and query_vector is not None:
         distance_expr = DocumentChunk.embedding.cosine_distance(query_vector)
+        vec_filters = [
+            DocumentChunk.hotel_id == hotel_id,
+            KnowledgeDocument.status == "ready",
+        ]
+        if embedding_model_version:
+            vec_filters.append(
+                DocumentChunk.embedding_model_version == embedding_model_version
+            )
         vec_rows = session.execute(
             select(
                 DocumentChunk,
@@ -300,10 +309,7 @@ def retrieve_knowledge_chunks(
                 (KnowledgeDocument.id == DocumentChunk.document_id)
                 & (KnowledgeDocument.hotel_id == DocumentChunk.hotel_id),
             )
-            .where(
-                DocumentChunk.hotel_id == hotel_id,
-                KnowledgeDocument.status == "ready",
-            )
+            .where(*vec_filters)
             .order_by(distance_expr.asc())
             .limit(candidate_limit)
         ).all()
@@ -420,6 +426,7 @@ def query_hotel_knowledge(
         query_vector=query_vec,
         top_k=top_k,
         retrieval_mode=retrieval_mode,
+        embedding_model_version=provider.model_version,
     )
     answer_text, cited_ids, abstained = provider.generate_answer(
         question=clean_query, chunks=retrieved

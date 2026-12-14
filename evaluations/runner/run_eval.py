@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _BACKEND_DIR = _REPO_ROOT / "backend"
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
@@ -26,6 +28,8 @@ from app.agents.service import (
 )
 from app.core.config import Settings, get_settings
 from app.core.connections import build_db_engine
+from app.core.errors import AppError
+from app.core.llm_client import get_free_tier_tracker
 from app.modules.auth.service import onboard_hotel_member
 from app.modules.hotels.models import Hotel, Room, RoomType
 from app.modules.operations.models import ServiceRequest
@@ -191,6 +195,7 @@ def _evaluate_rag_mode(
             query_vector=q_vec,
             top_k=5,
             retrieval_mode=mode,
+            embedding_model_version=provider.model_version,
         )
         resp = query_hotel_knowledge(
             session,
@@ -466,7 +471,9 @@ def _evaluate_agent_architecture(
         "p95_latency_ms": percentile_ms(latencies, 95),
         "prompt_tokens": prompt_tokens_sum,
         "completion_tokens": completion_tokens_sum,
-        "estimated_cost_usd": 0.0 if settings.agent_provider == "fake" else None,
+        "estimated_cost_usd": (
+            0.0 if settings.agent_provider in ("fake", "groq") else None
+        ),
     }
 
 
@@ -478,14 +485,21 @@ def run_evaluation(
     paid_opt_in: bool = False,
 ) -> dict[str, Any]:
     if paid_opt_in:
-        if settings.rag_provider != "openai_compatible" or not settings.rag_api_key:
+        if (
+            settings.rag_provider not in ("openai_compatible", "groq")
+            or not settings.effective_llm_api_key
+        ):
             raise RuntimeError(
-                "Paid evaluation requires --paid AND RAG_PROVIDER=openai_compatible + RAG_API_KEY."
+                "Paid evaluation requires --paid AND RAG_PROVIDER in ('groq', 'openai_compatible') with LLM_API or RAG_API_KEY."
             )
     else:
         settings = settings.model_copy(
             update={"rag_provider": "fake", "agent_provider": "fake"}
         )
+
+    tracker = get_free_tier_tracker()
+    if paid_opt_in:
+        tracker.reset()
 
     scenarios = load_scenarios(split)
     rag_cases = [c for c in scenarios if c["target"] == "rag"]
@@ -543,6 +557,7 @@ def run_evaluation(
             for k, res in rag_results.items()
         },
         "agent_comparison": agent_results,
+        "llm_quota_metrics": tracker.snapshot() if paid_opt_in else None,
     }
 
 
@@ -589,6 +604,19 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             f"{a['exact_argument_accuracy']} | {a['verified_db_completion_rate']} | "
             f"{a['unauthorized_rejection_rate']} | {a['mean_latency_ms']} | {a['p95_latency_ms']} | "
             f"{a['prompt_tokens']} / {a['completion_tokens']} | {a['estimated_cost_usd']} |"
+        )
+    quota = report.get("llm_quota_metrics")
+    if quota:
+        lines.extend(
+            [
+                "",
+                "## 3. Free-Tier API & Token Consumption",
+                "",
+                f"- **Total API Requests**: `{quota.get('requests_made')}`",
+                f"- **Prompt / Completion / Total Tokens**: `{quota.get('prompt_tokens')} / {quota.get('completion_tokens')} / {quota.get('total_tokens')}`",
+                f"- **HTTP 429 Rate-Limit Events / Retries**: `{quota.get('rate_limit_429_count')} / {quota.get('retries_used')}`",
+                f"- **Quota Exhausted**: `{quota.get('quota_exhausted')}`",
+            ]
         )
     lines.append("")
     return "\n".join(lines)

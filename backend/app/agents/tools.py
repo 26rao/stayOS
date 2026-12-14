@@ -48,7 +48,7 @@ from app.rag.service import query_hotel_knowledge
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?\d[\d\s-]{7,}\d)(?!\d)")
-_TOKEN_RE = re.compile(r"\b(?:Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9]{12,})\b", re.I)
+_TOKEN_RE = re.compile(r"\b(?:Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9]{12,}|gsk_[A-Za-z0-9]{20,})\b", re.I)
 
 
 def redact_pii(text: str) -> str:

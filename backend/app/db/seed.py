@@ -26,6 +26,7 @@ from app.modules.hotels.models import Hotel, Room, RoomType
 from app.modules.orders.models import InventoryItem, MenuItem, Recipe
 from app.modules.reservations.models import Guest, Reservation
 from app.rag.models import KnowledgeDocument
+from app.rag.providers import get_rag_provider
 from app.rag.service import ingest_knowledge_document
 
 DEMO_ALLOWED_ENVS = frozenset({"development", "demo", "staging", "test"})
@@ -318,6 +319,7 @@ def seed_policy_documents(
         return {"documents_created": 0}
 
     cfg = settings or get_settings()
+    provider = get_rag_provider(cfg)
     owner_id = DEMO_ROLE_USER_IDS["owner"]
     created = 0
     for doc_spec in FICTIONAL_POLICY_PDFS:
@@ -328,6 +330,7 @@ def seed_policy_documents(
                 KnowledgeDocument.hotel_id == hotel.id,
                 KnowledgeDocument.title == doc_spec["title"],
                 KnowledgeDocument.content_sha256 == sha,
+                KnowledgeDocument.embedding_model_version == provider.model_version,
                 KnowledgeDocument.status == "ready",
             )
         )

@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 _BEARER_OR_JWT_RE = re.compile(
-    r"(Bearer\s+[A-Za-z0-9._~+/=-]+|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+)?)",
+    r"(Bearer\s+[A-Za-z0-9._~+/=-]+|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+)?|\bgsk_[A-Za-z0-9]{20,}\b)",
     re.IGNORECASE,
 )
 _URI_CRED_RE = re.compile(r"(postgres(?:ql)?(?:\+psycopg)?://|rediss?://)([^\s:@/]+):([^\s@/]+)@", re.IGNORECASE)

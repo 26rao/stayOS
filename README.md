@@ -129,16 +129,16 @@ Deterministic business services enforce all transactional rules.
 
 ### Agent Evaluation
 
-| Metric | Single-Agent Baseline | LangGraph |
-| :--- | ---: | ---: |
-| Tool selection | 76.92% | 100% |
-| Argument accuracy | 73.53% | 100% |
-| Task completion | 83.87% | 100% |
+| Metric | Single-Agent Baseline (Fake) | LangGraph (Fake) | Live Groq (`openai/gpt-oss-120b`, Held-Out) |
+| :--- | ---: | ---: | ---: |
+| Tool selection | 76.92% | 100% | 66.67% |
+| Argument accuracy | 73.53% | 100% | 37.5% |
+| Task completion | 83.87% | 100% | 60.0% |
 
-AI results are from deterministic synthetic evaluations,
-not live foundation-model benchmarks.
+Deterministic evaluation uses `fake` adapters (56 scenarios). Live held-out evaluation (26 scenarios) ran sequentially on Groq free tier (`openai/gpt-oss-120b`) + local CPU `sentence-transformers/all-MiniLM-L6-v2` (384-dim): `100%` Recall@5, `100%` answerability accuracy, `75%` groundedness, `57` requests, `34,111` total tokens, `0` HTTP `429` rate-limit errors, `$0.0` cost.
 
-[Evaluation methodology and full results](docs/evaluation_report.md)
+- [Deterministic evaluation report](docs/evaluation_report.md)
+- [Live Groq held-out evaluation report](docs/live_groq_evaluation_report.md)
 
 ## Tech Stack
 
@@ -147,7 +147,7 @@ not live foundation-model benchmarks.
 | Frontend | Next.js, React, TypeScript, Tailwind CSS |
 | Backend | Python, FastAPI, Pydantic, SQLAlchemy |
 | Database | PostgreSQL, pgvector, Alembic |
-| AI | LangGraph, Hybrid RAG, OpenAI-compatible providers |
+| AI | LangGraph, Hybrid RAG, Groq Cloud (`openai/gpt-oss-120b`/`20b`), `all-MiniLM-L6-v2` |
 | Automation | Celery, Celery Beat, Redis |
 | Real-time | WebSockets, Redis Pub/Sub |
 | Infrastructure | Docker, Supabase, Upstash, GitHub Actions |
@@ -183,6 +183,9 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+# Optional for real CPU 384-dim embeddings (requires >= 1 GB RAM; measured ~500 MB WorkingSet):
+# pip install --index-url https://download.pytorch.org/whl/cpu torch
+# pip install -r requirements-embeddings.txt
 alembic upgrade head
 python -m app.db.seed
 uvicorn app.main:app --reload
@@ -254,7 +257,8 @@ stayOS/
 ## Documentation
 
 - [Architecture & Demo](docs/architecture_and_demo.md)
-- [AI Evaluation Report](docs/evaluation_report.md)
+- [AI Evaluation Report (Deterministic)](docs/evaluation_report.md)
+- [AI Evaluation Report (Live Groq Held-Out)](docs/live_groq_evaluation_report.md)
 - [Implementation Specification](IMPLEMENTATION_PLAN.md)
 - [Engineering Progress](PROGRESS.md)
 - [Deployment Configuration](render.yaml)
@@ -267,8 +271,8 @@ stayOS/
 - [x] Agentic AI and hybrid RAG
 - [x] Billing, inventory, and business intelligence
 - [x] Automated testing and deterministic AI evaluation
-- [x] Live LLM benchmarking
-- [x] Public deployment
+- [x] Live LLM benchmarking (Groq Cloud + CPU `all-MiniLM-L6-v2`)
+- [ ] Public deployment
 - [ ] Commercial pilot validation
 
 ## License

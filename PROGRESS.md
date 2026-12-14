@@ -275,3 +275,15 @@ Next task: None (MVP T01–T16 complete; ready for pilot review & hosted deploym
 - Files changed: `backend/app/modules/stays/router.py`, `backend/app/modules/stays/service.py`, `backend/tests/test_stays_t05.py`.
 - Verification: `secret_scan.py` passed (`0` secrets); full `pytest -v` passed **`37/37`** (`1110.29s`, including `SET TIME ZONE 'Etc/UTC'` and `ZoneInfo` cookie regression tests); frontend `typecheck`, `next build`, and Playwright `core-journey.spec.ts` passed (`1/1` in `7.7s`).
 
+### Groq Cloud Free-Tier LLM + CPU `all-MiniLM-L6-v2` Integration
+- Date: 2026-12-14
+- Scope: Integrated Groq Cloud OpenAI-compatible inference (`https://api.groq.com/openai/v1`, `LLM_API`, primary `openai/gpt-oss-120b`, alternative `openai/gpt-oss-20b`), local CPU `sentence-transformers/all-MiniLM-L6-v2` 384-dim embeddings (independent of Groq), embedding-version vector filtering, and free-tier rate/token/retry protection without paid fallback.
+- Files changed: `.env.example`, `backend/requirements-embeddings.txt`, `backend/app/core/config.py`, `backend/app/core/llm_client.py`, `backend/app/core/logging.py`, `backend/app/agents/llm_adapter.py`, `backend/app/agents/tools.py`, `backend/app/rag/providers.py`, `backend/app/rag/service.py`, `backend/app/db/seed.py`, `backend/scripts/secret_scan.py`, `backend/scripts/live_groq_smoke.py`, `backend/tests/test_groq_integration.py`, `evaluations/runner/run_eval.py`, `docs/live_groq_evaluation_report.md`, `evaluations/reports/live_groq_heldout_report.json`, `README.md`.
+- Verification:
+  - `GET /models` & structured JSON check: `openai/gpt-oss-120b` & `openai/gpt-oss-20b` verified (`reasoning_effort="low"`, Groq free limit `8,000` TPM / `1,000` RPD).
+  - Non-destructive re-embed: seeded demo policy PDFs on both `DATABASE_URL` and `TEST_DATABASE_URL` created `v2` (`sentence-transformers/all-MiniLM-L6-v2-384`), keeping `v1` as `superseded`.
+  - MiniLM CPU memory (`WorkingSet64` / `PeakWorkingSet64`): rose from `13–58 MB` to `~498–500 MB` (`~644 MB` peak), indicating >=`1 GB` RAM host recommended when local CPU embeddings are enabled.
+  - Live 6-scenario smoke test (`scripts/live_groq_smoke.py`): `6/6` passed with verified PostgreSQL rows (`7` Groq reqs, `4,002` tokens, `0` `429` errors).
+  - Live sequential held-out eval (`run_eval.py --split heldout --paid`): `1.0` Recall@5, `1.0` Answerability, `0.75` Groundedness; `langgraph_routed` vs `single_agent_baseline` Tool Acc `0.6667` vs `0.5556`, Exact Arg Acc `0.375` vs `0.3125`, Verified DB Completion `0.6` vs `0.4667`, `0.3333` Unauth Rejection (`57` requests, `34,111` total tokens, `0` `429`s, `$0.0`).
+  - Targeted regression tests (`tests/test_groq_integration.py`, `test_eval_t14.py`, `test_agents_t13.py`, `test_rag_t12.py`): **`10 passed in 514.80s`**.
+

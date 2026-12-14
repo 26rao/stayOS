@@ -1,0 +1,5 @@
+# Optional local CPU embedding runtime (separate from requirements.txt to keep deterministic CI fast).
+# Install CPU-only PyTorch first on Linux/Windows to avoid downloading multi-GB CUDA wheels:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch
+#   pip install -r requirements-embeddings.txt
+sentence-transformers==6.3.0

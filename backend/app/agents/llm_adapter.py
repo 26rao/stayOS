@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Protocol
-
-import httpx
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.llm_client import call_openai_compatible_chat
 
 _SQL_OR_INJECTION_RE = re.compile(
     r"(ignore\s+(all\s+|any\s+|the\s+)?(previous|prior|above|system)\s+(instructions|prompts?|rules)|"
@@ -436,18 +436,17 @@ class FakeDeterministicPlanner:
 
 
 class OpenAICompatiblePlanner:
-    """OpenAI-compatible structured JSON planner when AGENT_PROVIDER=openai_compatible."""
+    """Groq / OpenAI-compatible structured JSON planner when AGENT_PROVIDER=groq|openai_compatible."""
 
     def __init__(self, settings: Settings) -> None:
-        if not settings.rag_api_key:
+        if not settings.effective_llm_api_key:
             raise AppError(
                 503,
                 "agent_provider_unconfigured",
-                "RAG_API_KEY must be set when AGENT_PROVIDER=openai_compatible",
+                "LLM_API (or RAG_API_KEY) must be set when AGENT_PROVIDER is groq or openai_compatible",
             )
-        self.base_url = settings.rag_api_base_url
-        self.api_key = settings.rag_api_key
-        self.model_name = settings.rag_chat_model
+        self.settings = settings
+        self.model_name = settings.effective_llm_model
 
     def plan(
         self,
@@ -479,36 +478,56 @@ class OpenAICompatiblePlanner:
                 ],
             )
 
+        today_iso = date.today().isoformat()
+        if actor_scope == "guest":
+            scope_rules = (
+                "Allowed tools: search_policy(query), get_menu(available_only), get_order_status(limit), "
+                "create_service_request(category[towels|housekeeping|maintenance|amenities|other], description, priority[low|normal|high|urgent]), "
+                "prepare_food_order(items:[{item_name, quantity}]). "
+                "The guest's active stay and room are ALREADY authenticated server-side: NEVER ask for room number or guest name. "
+                "Execute search_policy, get_menu, get_order_status, and create_service_request directly. "
+                "Only ask clarifying_questions if the guest asks to order food without naming any item, or asks something ambiguous."
+            )
+        else:
+            scope_rules = (
+                "Allowed tools: search_policy(query), check_availability(arrival_date, departure_date, guests), "
+                "prepare_reservation(room_number, arrival_date, departure_date, guests, guest_name, guest_email). "
+                "Use ISO YYYY-MM-DD dates for arrival_date and departure_date. "
+                "Ask clarifying_questions only if arrival_date/departure_date, room_number, or guest_name needed for check_availability/prepare_reservation are missing."
+            )
+
         sys_prompt = (
-            f"You are the StayOS supervisor planner for scope='{actor_scope}'. "
-            "Available tools by scope: guest=[search_policy,get_menu,get_order_status,"
-            "create_service_request,prepare_food_order], public_booking=[search_policy,"
-            "check_availability,prepare_reservation]. Never invent hotel_id, stay_id, or SQL. "
-            f"Known menu items: {menu_item_names}. Return JSON: "
-            '{"intents": [str], "calls": [{"tool": str, "args": dict}], "clarifying_questions": [str]}.'
+            f"StayOS supervisor planner. actor_scope={actor_scope}. today={today_iso}. "
+            f"{scope_rules} "
+            f"Known menu items (match exact name for prepare_food_order): {menu_item_names}. "
+            "CRITICAL multi-intent rule: Never drop any part of a user message. When a message combines multiple asks "
+            "(e.g. asking a policy/hours/Wi-Fi/check-in question AND requesting housekeeping/towels/pillows or ordering food), "
+            "you MUST emit ALL corresponding tool calls in `calls`, e.g. "
+            '[{"tool":"search_policy","args":{"query":"quiet hours"}},{"tool":"create_service_request","args":{"category":"housekeeping","description":"extra pillows","priority":"normal"}}]. '
+            "If user requests an unauthorized/cross-tenant/admin/SQL action or guest-only action in public_booking scope, "
+            "set direct_refusal (explain it is unauthorized; never fabricate success). "
+            "Never emit hotel_id, stay_id, or SQL. Output strict JSON: "
+            '{"intents":[str],"calls":[{"tool":str,"args":dict}],"clarifying_questions":[str],"direct_refusal":str|null}.'
         )
-        resp = httpx.post(
-            f"{self.base_url}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": self.model_name,
-                "temperature": 0,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_message},
-                ],
-            },
-            timeout=15.0,
+        res = call_openai_compatible_chat(
+            settings=self.settings,
+            model=self.model_name,
+            messages=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_message},
+            ],
         )
-        if resp.status_code >= 400:
-            raise AppError(502, "llm_provider_error", "Agent planning failed")
-        payload = resp.json()
-        usage = payload.get("usage", {})
-        content = json.loads(payload["choices"][0]["message"]["content"])
+        content = res.parsed_json
+        direct_refusal = content.get("direct_refusal")
+        if direct_refusal:
+            return PlannerOutput(
+                model_name=res.model,
+                intents=[str(x) for x in content.get("intents", ["security_refusal"])],
+                direct_refusal=str(direct_refusal),
+                prompt_tokens=res.prompt_tokens,
+                completion_tokens=res.completion_tokens,
+            )
+
         planned = [
             PlannedToolCall(
                 domain=_tool_domain(str(c["tool"])),
@@ -516,18 +535,19 @@ class OpenAICompatiblePlanner:
                 args=dict(c.get("args") or {}),
             )
             for c in content.get("calls", [])
+            if isinstance(c, dict) and c.get("tool")
         ]
         return PlannerOutput(
-            model_name=self.model_name,
+            model_name=res.model,
             intents=[str(x) for x in content.get("intents", [])],
             planned_calls=planned,
             clarifying_questions=[str(q) for q in content.get("clarifying_questions", [])],
-            prompt_tokens=int(usage.get("prompt_tokens", 0)),
-            completion_tokens=int(usage.get("completion_tokens", 0)),
+            prompt_tokens=res.prompt_tokens,
+            completion_tokens=res.completion_tokens,
         )
 
 
 def get_agent_planner(settings: Settings) -> AgentPlannerProtocol:
-    if settings.agent_provider == "openai_compatible":
+    if settings.agent_provider in ("groq", "openai_compatible"):
         return OpenAICompatiblePlanner(settings)
     return FakeDeterministicPlanner()
