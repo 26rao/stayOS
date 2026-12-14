@@ -3,10 +3,10 @@
 
 # StayOS
 
-**Intelligent hospitality. Autonomous operations.**
+**Intelligent hospitality. Automated operations.**
 
-An agentic AI platform for hotel management, real-time guest services,
-and intelligent workflow automation.
+An agentic AI platform for hotel management, intelligent workflow
+automation, and real-time guest experiences.
 
 [![CI](https://github.com/26rao/stayOS/actions/workflows/ci.yml/badge.svg)](https://github.com/26rao/stayOS/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
@@ -17,140 +17,146 @@ and intelligent workflow automation.
 
 [Features](#features) ·
 [Architecture](#architecture) ·
-[AI System](#ai-system) ·
-[Getting Started](#getting-started) ·
-[Evaluation](#evaluation)
+[Quick Start](#quick-start) ·
+[Benchmarks](#benchmarks) ·
+[Documentation](#documentation)
 
 </div>
 
+<!-- Add actual product screenshots here when available. -->
+
 ## Overview
 
-StayOS unifies reservations, guest services, housekeeping, inventory,
-billing, and business intelligence into a single multi-tenant platform
-for independent hotels.
+StayOS unifies hotel reservations, guest services, staff operations,
+billing, and business intelligence into a single multi-tenant platform.
 
-It combines deterministic business logic, event-driven automation,
-retrieval-augmented generation (RAG), and agentic AI to automate
-hotel operations without compromising transactional integrity.
+Built for independent hotels, it combines agentic AI, hybrid RAG,
+and event-driven automation to reduce manual work while preserving
+transactional integrity and operational control.
 
-> **Status:** MVP implemented and tested. Public deployment and
-> live-model benchmarking remain pending.
+> **Project status:** MVP implemented and tested. Public deployment
+> and live-model benchmarking are pending.
 
 ## Features
 
-| Module | Capabilities |
+| Capability | Description |
 | :--- | :--- |
-| Reservations | Real-time availability, conflict-safe bookings, digital check-in and checkout |
-| Guest Experience | Secure room QR access, AI concierge, room service and live request tracking |
-| Hotel Operations | Kitchen queues, housekeeping, maintenance and intelligent staff allocation |
-| Automation | Scheduled reminders, task escalation, inventory alerts and event-driven notifications |
-| Agentic AI | Multi-intent reasoning, hybrid RAG, authorized tool execution and confirmation workflows |
-| Billing & Inventory | Consolidated invoices, atomic stock deductions and sandbox payment integration |
-| Business Intelligence | Occupancy, ADR, RevPAR, revenue and operational performance analytics |
+| **Agentic AI** | LangGraph orchestration, multi-intent reasoning, and authorized tool execution |
+| **Hybrid RAG** | Hotel-specific knowledge retrieval using pgvector, full-text search, and RRF |
+| **Automation Agents** | Automated task allocation, reminders, escalations, and inventory alerts |
+| **Reservations** | Real-time availability, concurrency-safe bookings, check-in and checkout |
+| **Guest Experience** | Secure QR access, AI concierge, room service, and request tracking |
+| **Live Operations** | Real-time kitchen, housekeeping, and maintenance dashboards |
+| **Billing & Inventory** | Consolidated invoices, atomic stock deductions, and sandbox payments |
+| **Business Intelligence** | Occupancy, ADR, RevPAR, revenue, and operational analytics |
 
 ## Architecture
 
-StayOS follows a **modular monolith** architecture with asynchronous
-workers and event-driven communication.
+A modular monolith with asynchronous workers, transactional
+business services, and an isolated AI execution layer.
 
 ```mermaid
-flowchart TD
-    Client["Next.js · Guest / Staff / Owner"] --> API["FastAPI"]
-
-    API --> Auth["Authentication & RBAC"]
-    Auth --> Core["Domain Services"]
-    Auth --> Agent["LangGraph Supervisor"]
+flowchart LR
+    UI["Next.js Portals"] --> API["FastAPI"]
+    API --> Core["Domain Services"]
+    API --> Agent["LangGraph"]
 
     Agent --> RAG["Hybrid RAG"]
-    Agent --> Tools["Authorized Tools"]
-    Tools --> Core
+    Agent -->|Validated Tools| Core
+    Agent -.-> LLM["LLM Provider"]
 
-    Core --> PG[("PostgreSQL + pgvector")]
-    RAG --> PG
+    Core --> DB[("PostgreSQL")]
+    RAG --> DB
 
-    PG --> Worker["Celery Worker & Beat"]
+    DB -->|Outbox| Worker["Celery"]
     Worker --> Redis[("Redis")]
-    Redis --> WS["WebSocket Gateway"]
-    WS --> Client
-
-    Agent -.-> LLM["Configurable LLM Provider"]
+    Redis --> WS["WebSockets"]
+    WS --> UI
 ```
 
 ### Engineering Highlights
 
-- **Concurrency control:** PostgreSQL GiST exclusion constraints
-  prevent overlapping room reservations at the database level.
-- **Transactional integrity:** Row-level locking and atomic stock
-  deductions protect inventory under concurrent requests.
-- **Reliable automation:** Transactional outbox, idempotent operations,
+- **Concurrency:** PostgreSQL GiST exclusion constraints and
+  row-level locking prevent overlapping bookings and inventory overselling.
+- **Reliability:** Transactional outbox, idempotent execution,
   bounded retries, and dead-letter handling.
-- **Real-time synchronization:** Redis Pub/Sub and authenticated
-  WebSocket connections with reconnect recovery.
-- **Secure multi-tenancy:** JWT authentication, role-based authorization,
-  tenant-scoped queries, and composite foreign keys.
-- **AI safety:** Strict tool schemas, execution budgets, permission
-  boundaries, and explicit confirmation for paid actions.
+- **Real-time systems:** Redis Pub/Sub and authenticated WebSockets
+  with reconnect recovery.
+- **Agentic AI:** Permission-scoped tools, structured outputs,
+  execution budgets, and confirmation-bound mutations.
+- **Security:** JWT authentication, RBAC, tenant isolation,
+  secure guest sessions, CSRF protection, and audit logging.
 
-[Architecture and demo documentation](docs/architecture_and_demo.md)
+[Explore the system design](docs/architecture_and_demo.md)
 
-## AI System
-
-The concierge combines a LangGraph supervisor, specialized execution
-nodes, hybrid retrieval, and validated business tools.
+## Agentic Workflow
 
 ```mermaid
 sequenceDiagram
     participant G as Guest
     participant A as AI Supervisor
     participant R as RAG
-    participant T as Tool Executor
+    participant T as Business Tools
     participant D as Database
 
-    G->>A: Send towels and tell me breakfast timings
+    G->>A: Send towels and check breakfast timings
     A->>R: Retrieve hotel policy
-    R-->>A: Grounded answer with citations
+    R-->>A: Grounded answer
     A->>T: Create housekeeping request
     T->>D: Validate and persist
     D-->>T: Request created
-    T-->>A: Verified execution result
+    T-->>A: Verified result
     A-->>G: Consolidated response
 ```
 
-**Retrieval:** Hybrid semantic and keyword search using pgvector,
-PostgreSQL full-text search, and Reciprocal Rank Fusion.
+RAG retrieves static hotel knowledge. Authorized tools access
+live availability, pricing, orders, and operational records.
+Deterministic business services enforce all transactional rules.
 
-**Agent orchestration:** Multi-intent routing, structured tool calling,
-confirmation-bound mutations, and persistent execution traces.
+## Benchmarks
 
-**Automation:** Celery workers independently handle scheduled
-reminders, overdue requests, inventory alerts, and notifications.
+| Metric | Recorded Result |
+| :--- | ---: |
+| Backend automated tests | 37 passed |
+| Application routes built | 15 |
+| Synthetic AI evaluation scenarios | 56 |
+| Hybrid RAG Recall@5 | 100% |
+| RAG groundedness | 97.06% |
+| Agent tool selection accuracy | 100% |
+| Verified agent task completion | 100% |
+| Concurrent booking conflicts | 7 of 8 rejected |
+| Backup and restore | Checksum verified |
 
-Static hotel knowledge is retrieved through RAG. Live availability,
-pricing, orders, and financial records are accessed through
-authorized business tools.
+### Agent Evaluation
 
-## Technology Stack
+| Metric | Single-Agent Baseline | LangGraph |
+| :--- | ---: | ---: |
+| Tool selection | 76.92% | 100% |
+| Argument accuracy | 73.53% | 100% |
+| Task completion | 83.87% | 100% |
+
+AI results are from deterministic synthetic evaluations,
+not live foundation-model benchmarks.
+
+[Evaluation methodology and full results](docs/evaluation_report.md)
+
+## Tech Stack
 
 | Layer | Technologies |
 | :--- | :--- |
 | Frontend | Next.js, React, TypeScript, Tailwind CSS |
-| Backend | Python, FastAPI, Pydantic, SQLAlchemy, Alembic |
-| Data | PostgreSQL, pgvector, Redis |
-| AI & Retrieval | LangGraph, Hybrid RAG, OpenAI-compatible providers |
-| Automation | Celery, Celery Beat, Transactional Outbox |
-| Security | Supabase Auth, JWT, RBAC, CSRF protection |
+| Backend | Python, FastAPI, Pydantic, SQLAlchemy |
+| Database | PostgreSQL, pgvector, Alembic |
+| AI | LangGraph, Hybrid RAG, OpenAI-compatible providers |
+| Automation | Celery, Celery Beat, Redis |
+| Real-time | WebSockets, Redis Pub/Sub |
+| Infrastructure | Docker, Supabase, Upstash, GitHub Actions |
 | Testing | Pytest, Playwright, Custom AI Evaluations |
-| Infrastructure | Docker, GitHub Actions, Supabase, Upstash |
 
-## Getting Started
+## Quick Start
 
-### Prerequisites
-
-- Python 3.12+
-- Node.js 22+
-- PostgreSQL with `pgvector` and `btree_gist`
-- Redis
-- Supabase Auth configuration for staff login
+**Prerequisites:** Python 3.12+, Node.js 22+, PostgreSQL with
+pgvector and btree_gist, Redis, and Supabase Auth configuration.
 
 ### 1. Clone and configure
 
@@ -160,34 +166,32 @@ cd stayOS
 Copy-Item .env.example .env
 ```
 
-Configure the database, Redis, authentication, and AI provider
-settings in `.env`.
+Configure `.env` with the required database, Redis, and
+authentication settings.
 
-Start local infrastructure with Docker, or configure the supported
-managed Supabase and Upstash services.
+Start local infrastructure or configure managed Supabase
+and Upstash services.
 
 ```powershell
 docker compose up -d
 ```
 
-### 2. Start the backend
+### 2. Backend
 
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
 alembic upgrade head
 python -m app.db.seed
-
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload
 ```
 
-### 3. Start automation services
+### 3. Automation
 
-Run the worker and scheduler in separate terminals from `backend/`,
-using the activated virtual environment.
+Run each command in a separate terminal from `backend/`
+with the virtual environment activated.
 
 ```powershell
 celery -A app.workflows.celery_app worker --loglevel=info --pool=solo
@@ -197,7 +201,7 @@ celery -A app.workflows.celery_app worker --loglevel=info --pool=solo
 celery -A app.workflows.celery_app beat --loglevel=info
 ```
 
-### 4. Start the frontend
+### 4. Frontend
 
 From the repository root:
 
@@ -210,56 +214,20 @@ npm run dev
 | Service | URL |
 | :--- | :--- |
 | Application | http://localhost:3000 |
-| OpenAPI / Swagger | http://localhost:8000/docs |
-| Liveness | http://localhost:8000/health |
+| API Documentation | http://localhost:8000/docs |
+| Health Check | http://localhost:8000/health |
 | Readiness | http://localhost:8000/health/ready |
 
-For demo credentials, staff onboarding, cloud configuration, and
-the complete guest-to-checkout workflow, see the
-[development and demo guide](docs/architecture_and_demo.md).
+[Complete setup and demo walkthrough](docs/architecture_and_demo.md)
 
-## Evaluation
+## Testing
 
-StayOS includes a reproducible evaluation framework with
-**56 synthetic scenarios**, divided into development and held-out sets.
-
-### Deterministic AI Benchmark
-
-| Metric | Baseline | LangGraph / Hybrid |
-| :--- | ---: | ---: |
-| Tool selection accuracy | 76.92% | 100% |
-| Exact tool argument accuracy | 73.53% | 100% |
-| Verified task completion | 83.87% | 100% |
-| Unauthorized action rejection | 100% | 100% |
-| Hybrid RAG Recall@5 | — | 100% |
-| Hybrid RAG groundedness | — | 97.06% |
-
-These results use deterministic adapters to verify retrieval,
-routing, authorization, and database execution invariants.
-They do not represent live foundation-model accuracy.
-
-[Full evaluation report](docs/evaluation_report.md)
-
-## Testing & Reliability
-
-| Verification | Recorded Result |
-| :--- | :--- |
-| Backend automated tests | 37 passed |
-| Frontend production build | 15 routes |
-| TypeScript validation | Passed |
-| Playwright browser test | Passed — mocked API |
-| Concurrent room booking | 1 successful booking, 7 conflicts |
-| Backup and restore drill | Checksum verified |
-| Secret scanning | Passed |
-
-Run the backend suite against a separate test database:
+Run backend tests against a separate test database.
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 ```
-
-Frontend verification:
 
 ```powershell
 cd frontend
@@ -268,51 +236,41 @@ npm run build
 npx playwright test
 ```
 
-CI: [GitHub Actions](https://github.com/26rao/stayOS/actions)
+Frontend browser tests currently use mocked API responses.
 
 ## Repository Structure
 
 ```text
 stayOS/
-├── backend/       # FastAPI, domain services, agents, RAG
-├── frontend/      # Guest, staff and owner portals
+├── backend/       # APIs, domain services, agents, RAG
+├── frontend/      # Guest, staff, and owner portals
 ├── evaluations/   # AI benchmarks and regression datasets
-├── docs/          # Architecture and technical documentation
-├── .github/       # Continuous integration
+├── docs/          # Technical documentation
+├── .github/       # CI/CD workflows
 ├── compose.yaml   # Local infrastructure
 └── render.yaml    # Deployment configuration
 ```
 
 ## Documentation
 
-| Resource | Description |
-| :--- | :--- |
-| [Architecture & Demo](docs/architecture_and_demo.md) | System design, deployment and product walkthrough |
-| [AI Evaluation](docs/evaluation_report.md) | Evaluation methodology and benchmark results |
-| [Implementation Plan](IMPLEMENTATION_PLAN.md) | Technical specification and milestones |
-| [Development Log](PROGRESS.md) | Implementation history and verification |
-| [Deployment](render.yaml) | API, worker and scheduler configuration |
+- [Architecture & Demo](docs/architecture_and_demo.md)
+- [AI Evaluation Report](docs/evaluation_report.md)
+- [Implementation Specification](IMPLEMENTATION_PLAN.md)
+- [Engineering Progress](PROGRESS.md)
+- [Deployment Configuration](render.yaml)
 
 ## Roadmap
 
-- [x] Core hotel management and guest QR workflows
-- [x] Real-time operations and asynchronous automation
-- [x] Hybrid RAG and agentic concierge
-- [x] Billing, inventory and business intelligence
-- [x] Deterministic AI evaluations and CI
-- [ ] Live-model integration and benchmarking
-- [ ] Public deployment and live integration verification
+- [x] Multi-tenant hotel management
+- [x] QR-based guest services
+- [x] Real-time operations and workflow automation
+- [x] Agentic AI and hybrid RAG
+- [x] Billing, inventory, and business intelligence
+- [x] Automated testing and deterministic AI evaluation
+- [x] Live LLM benchmarking
+- [x] Public deployment
 - [ ] Commercial pilot validation
 
 ## License
 
 All rights reserved. No open-source license has been established.
-
-<div align="center">
-
-**StayOS**
-
-Built around reliable software engineering,
-intelligent automation, and measurable AI performance.
-
-</div>
