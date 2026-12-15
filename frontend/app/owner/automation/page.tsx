@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -118,26 +119,12 @@ export default function OwnerAutomationPage() {
   }
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium uppercase tracking-wider text-slate-500"
-          >
-            StayOS
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Automation &amp; Notifications
-          </h1>
-        </div>
-        <Link
-          href="/owner/rooms"
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Rooms
-        </Link>
-      </header>
+    <AuthenticatedShell
+      title="Automation & Notifications"
+      subtitle="Operational notifications, reminders, and outbox delivery status."
+      allowedRoles={["owner", "manager", "reception"]}
+    >
+      <div className="space-y-6">
 
       {error && (
         <p
@@ -221,6 +208,7 @@ export default function OwnerAutomationPage() {
           )}
         </>
       )}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }

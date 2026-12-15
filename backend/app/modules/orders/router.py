@@ -102,7 +102,7 @@ def post_order_transition(
     order_id: uuid.UUID,
     payload: OrderTransitionRequest,
     ctx: HotelContext = Depends(
-        require_hotel_membership(("owner", "reception", "kitchen"))
+        require_hotel_membership(("owner", "manager", "reception", "kitchen"))
     ),
     db: Session = Depends(get_db),
 ) -> OrderOut:

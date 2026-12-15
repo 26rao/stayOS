@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -207,26 +208,12 @@ export default function OwnerAnalyticsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium text-slate-600 hover:text-slate-900"
-          >
-            ← StayOS Home
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Owner KPI &amp; Analytics
-          </h1>
-        </div>
-        <Link
-          href="/owner/inventory"
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Inventory &amp; Audit
-        </Link>
-      </header>
+    <AuthenticatedShell
+      title="Revenue & Analytics"
+      subtitle="Executive KPIs, occupancy, ADR, RevPAR, low-stock alerts, and guest satisfaction."
+      allowedRoles={["owner"]}
+    >
+      <div className="space-y-6">
 
       {error && (
         <p
@@ -522,6 +509,7 @@ export default function OwnerAnalyticsPage() {
           )}
         </>
       ) : null}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }

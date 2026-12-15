@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -172,27 +173,12 @@ export default function OwnerRoomsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-4xl px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium uppercase tracking-wider text-slate-500"
-          >
-            StayOS
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Rooms &amp; Inventory
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={handleSignOut}
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Sign out
-        </button>
-      </header>
+    <AuthenticatedShell
+      title="Rooms & Readiness"
+      subtitle="Manage room status, housekeeping readiness, and property room types."
+      allowedRoles={["owner", "manager", "reception", "housekeeping"]}
+    >
+      <div>
 
       {error && (
         <p
@@ -358,6 +344,7 @@ export default function OwnerRoomsPage() {
           )}
         </div>
       )}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }

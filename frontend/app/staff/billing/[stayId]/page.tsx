@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -165,20 +166,12 @@ function BillingCheckoutView() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-6 py-10">
-      <header className="flex items-center justify-between border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/staff/reservations"
-            className="text-xs font-medium text-slate-600 hover:text-slate-900"
-          >
-            ← Reservations &amp; Check-In
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Billing &amp; Check-Out
-          </h1>
-        </div>
-      </header>
+    <AuthenticatedShell
+      title="Billing & Check-Out"
+      subtitle="Folio review, invoice finalization, payment recording, and guest check-out."
+      allowedRoles={["owner", "manager", "reception"]}
+    >
+      <div className="space-y-6">
 
       {error && (
         <p
@@ -349,7 +342,8 @@ function BillingCheckoutView() {
           )}
         </>
       ) : null}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }
 

@@ -91,7 +91,9 @@ def get_reservations(
 )
 def post_cancel_reservation(
     reservation_id: uuid.UUID,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> ReservationOut:
     return cancel_hotel_reservation(

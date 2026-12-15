@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -178,20 +179,13 @@ export default function OwnerInventoryPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium text-slate-600 hover:text-slate-900"
-          >
-            ← StayOS Home
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Owner Inventory &amp; Stock Audit
-          </h1>
-        </div>
-        <div className="flex items-center gap-3">
+    <AuthenticatedShell
+      title="Inventory & Stock Audit"
+      subtitle="Monitor pantry stock levels, low-stock alerts, and owner-authorized stock adjustments."
+      allowedRoles={["owner", "manager", "kitchen"]}
+    >
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           {hotels.length > 0 && (
             <select
               value={selectedHotelId}
@@ -214,14 +208,15 @@ export default function OwnerInventoryPage() {
               ))}
             </select>
           )}
-          <Link
-            href="/owner/analytics"
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Analytics
-          </Link>
+          {selectedHotel?.role === "owner" && (
+            <Link
+              href="/owner/analytics"
+              className="rounded-md border border-border-warm bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-ivory"
+            >
+              Analytics
+            </Link>
+          )}
         </div>
-      </header>
 
       {error && (
         <p
@@ -433,6 +428,7 @@ export default function OwnerInventoryPage() {
           )}
         </section>
       )}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }

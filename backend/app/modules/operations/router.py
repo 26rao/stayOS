@@ -94,7 +94,7 @@ def post_assign_task(
     payload: TaskAssignRequest | None = None,
     ctx: HotelContext = Depends(
         require_hotel_membership(
-            ("owner", "reception", "housekeeping", "maintenance")
+            ("owner", "manager", "reception", "housekeeping", "maintenance")
         )
     ),
     db: Session = Depends(get_db),
@@ -117,7 +117,7 @@ def post_transition_task(
     payload: TaskTransitionRequest,
     ctx: HotelContext = Depends(
         require_hotel_membership(
-            ("owner", "reception", "housekeeping", "maintenance")
+            ("owner", "manager", "reception", "housekeeping", "maintenance")
         )
     ),
     db: Session = Depends(get_db),

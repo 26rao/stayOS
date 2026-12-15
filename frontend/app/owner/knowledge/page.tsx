@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -179,41 +180,35 @@ export default function OwnerKnowledgePage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium text-slate-600 hover:text-slate-900"
-          >
-            ← StayOS Home
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Owner Knowledge Base (RAG)
-          </h1>
-        </div>
+    <AuthenticatedShell
+      title="AI Knowledge Base"
+      subtitle="Upload hotel policies, manage vector versions, and verify grounded citations."
+      allowedRoles={["owner"]}
+    >
+      <div className="space-y-6">
         {hotels.length > 0 && (
-          <select
-            value={selectedHotelId}
-            onChange={(e) => {
-              const id = e.target.value;
-              setSelectedHotelId(id);
-              loadDocs(id).catch((err) =>
-                setError(
-                  err instanceof Error ? err.message : "Failed to load",
-                ),
-              );
-            }}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
-          >
-            {hotels.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
+          <div className="flex justify-end">
+            <select
+              value={selectedHotelId}
+              onChange={(e) => {
+                const id = e.target.value;
+                setSelectedHotelId(id);
+                loadDocs(id).catch((err) =>
+                  setError(
+                    err instanceof Error ? err.message : "Failed to load",
+                  ),
+                );
+              }}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+            >
+              {hotels.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
-      </header>
 
       {error && (
         <p
@@ -358,6 +353,7 @@ export default function OwnerKnowledgePage() {
           </section>
         </>
       )}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }

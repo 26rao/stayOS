@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -61,7 +62,7 @@ export default function StaffReservationsPage() {
   const [roomQr, setRoomQr] = useState<RoomQr | null>(null);
 
   const selectedHotel = hotels.find((h) => h.id === selectedHotelId) ?? null;
-  const canOperateFrontDesk = ["owner", "reception"].includes(
+  const canOperateFrontDesk = ["owner", "manager", "reception"].includes(
     selectedHotel?.role ?? "",
   );
 
@@ -215,31 +216,19 @@ export default function StaffReservationsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium uppercase tracking-wider text-slate-500"
-          >
-            StayOS
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Reception Reservations &amp; Check-In
-          </h1>
-          {realtimeStatus !== "idle" && (
-            <p className="text-xs text-slate-500">Sync: {realtimeStatus}</p>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/owner/rooms"
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            Rooms
-          </Link>
-        </div>
-      </header>
+    <AuthenticatedShell
+      title="Reservations & Check-In"
+      subtitle="Manage hotel arrivals, room assignments, guest QR credentials, and checkout."
+      allowedRoles={["owner", "manager", "reception"]}
+      actions={
+        realtimeStatus !== "idle" ? (
+          <span className="rounded-full border border-border-warm bg-ivory px-2.5 py-1 text-xs font-medium text-ink-muted">
+            Sync: {realtimeStatus}
+          </span>
+        ) : undefined
+      }
+    >
+      <div>
 
       {error && (
         <p
@@ -441,6 +430,7 @@ export default function StaffReservationsPage() {
           )}
         </div>
       )}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }

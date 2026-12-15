@@ -96,11 +96,17 @@ class Settings(BaseModel):
 
     @property
     def effective_cors_origins(self) -> list[str]:
-        return [
-            o.strip().rstrip("/")
-            for o in self.cors_origins
-            if o.strip() and o.strip() != "*"
-        ]
+        origins: list[str] = []
+        for raw in self.cors_origins:
+            cleaned = raw.strip().rstrip("/")
+            if cleaned and cleaned != "*" and cleaned not in origins:
+                origins.append(cleaned)
+        fb = self.frontend_base_url.strip().rstrip("/")
+        if fb and fb != "*" and fb.startswith(("http://", "https://")) and fb not in origins:
+            # Keep default localhost fallback out unless explicitly configured as frontend_base_url or cors_origins
+            if origins == [] or fb != "http://localhost:3000":
+                origins.append(fb)
+        return origins
 
     @property
     def effective_cookie_samesite(self) -> str:

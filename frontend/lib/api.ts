@@ -4,6 +4,19 @@ export interface ApiErrorPayload {
   request_id?: string;
 }
 
+export interface MembershipSummary {
+  hotel_id: string;
+  hotel_name: string;
+  hotel_slug: string;
+  role: string;
+}
+
+export interface MeResponse {
+  user_id: string;
+  email: string | null;
+  memberships: MembershipSummary[];
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -18,6 +31,7 @@ export class ApiError extends Error {
 }
 
 const TOKEN_STORAGE_KEY = "stayos_access_token";
+const ACTIVE_HOTEL_STORAGE_KEY = "stayos_active_hotel_id";
 const GUEST_TOKEN_STORAGE_KEY = "stayos_guest_token";
 const GUEST_CSRF_STORAGE_KEY = "stayos_csrf_token";
 
@@ -42,6 +56,30 @@ export function setStoredToken(token: string): void {
 export function clearStoredToken(): void {
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.sessionStorage.removeItem(ACTIVE_HOTEL_STORAGE_KEY);
+  }
+}
+
+export function getStoredActiveHotelId(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.sessionStorage.getItem(ACTIVE_HOTEL_STORAGE_KEY);
+}
+
+export function setStoredActiveHotelId(hotelId: string): void {
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(ACTIVE_HOTEL_STORAGE_KEY, hotelId);
+  }
+}
+
+async function performFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new ApiError(0, {
+      code: "network_error",
+      message:
+        "Unable to reach the StayOS server. The service may be waking up or blocked by cross-origin configuration. Please retry.",
+    });
   }
 }
 
@@ -113,7 +151,7 @@ export async function guestFetch<T>(
     }
   }
 
-  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+  const res = await performFetch(`${getApiBaseUrl()}${path}`, {
     ...init,
     credentials: "include",
     headers,
@@ -142,7 +180,7 @@ export async function signInWithSupabasePassword(
     );
   }
 
-  const res = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
+  const res = await performFetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: {
       apikey: anonKey,
@@ -179,7 +217,7 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${getApiBaseUrl()}${path}`, {
+  const res = await performFetch(`${getApiBaseUrl()}${path}`, {
     ...init,
     headers,
   });
@@ -193,4 +231,8 @@ export async function apiFetch<T>(
   }
 
   return (await res.json()) as T;
+}
+
+export async function fetchMe(): Promise<MeResponse> {
+  return apiFetch<MeResponse>("/api/v1/me");
 }

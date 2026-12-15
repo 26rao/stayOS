@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
   ApiError,
   apiFetch,
@@ -67,7 +68,7 @@ export default function KitchenQueuePage() {
   const [error, setError] = useState<string | null>(null);
 
   const selectedHotel = hotels.find((h) => h.id === selectedHotelId) ?? null;
-  const canTransition = ["owner", "reception", "kitchen"].includes(
+  const canTransition = ["owner", "manager", "reception", "kitchen"].includes(
     selectedHotel?.role ?? "",
   );
 
@@ -162,29 +163,19 @@ export default function KitchenQueuePage() {
   }
 
   return (
-    <main className="mx-auto max-w-4xl px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium uppercase tracking-wider text-slate-500"
-          >
-            StayOS
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Kitchen Order Queue
-          </h1>
-          {realtimeStatus !== "idle" && (
-            <p className="text-xs text-slate-500">Sync: {realtimeStatus}</p>
-          )}
-        </div>
-        <Link
-          href="/staff/reservations"
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Reception
-        </Link>
-      </header>
+    <AuthenticatedShell
+      title="Kitchen Order Queue"
+      subtitle="Live culinary ticket queue and room service order transitions."
+      allowedRoles={["owner", "manager", "reception", "kitchen"]}
+      actions={
+        realtimeStatus !== "idle" ? (
+          <span className="rounded-full border border-border-warm bg-ivory px-2.5 py-1 text-xs font-medium text-ink-muted">
+            Sync: {realtimeStatus}
+          </span>
+        ) : undefined
+      }
+    >
+      <div>
 
       {error && (
         <p
@@ -291,6 +282,7 @@ export default function KitchenQueuePage() {
           )}
         </div>
       )}
-    </main>
+      </div>
+    </AuthenticatedShell>
   );
 }
