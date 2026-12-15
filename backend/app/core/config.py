@@ -50,6 +50,12 @@ class Settings(BaseModel):
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=5, ge=0, le=50)
     outbox_inline_publish: bool = Field(default=False)
+    automation_scheduler: str = Field(default="celery")
+    backend_public_url: str = Field(default="")
+    qstash_url: str = Field(default="https://qstash.upstash.io")
+    qstash_token: str = Field(default="")
+    qstash_current_signing_key: str = Field(default="")
+    qstash_next_signing_key: str = Field(default="")
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
     frontend_base_url: str = Field(default="http://localhost:3000")
     cookie_samesite: str = Field(default="auto")
@@ -155,7 +161,7 @@ class Settings(BaseModel):
         if explicit and explicit != "auto":
             return explicit
         if self.rag_provider == "groq":
-            return "sentence_transformers"
+            return "fastembed"
         if self.rag_provider == "openai_compatible":
             return "openai_compatible"
         return "fake"
@@ -165,7 +171,7 @@ class Settings(BaseModel):
         if self.rag_embedding_model.strip():
             return self.rag_embedding_model.strip()
         emb_provider = self.effective_embedding_provider
-        if emb_provider == "sentence_transformers":
+        if emb_provider in ("fastembed", "sentence_transformers"):
             return "sentence-transformers/all-MiniLM-L6-v2"
         if emb_provider == "openai_compatible":
             return "text-embedding-3-small"
@@ -201,6 +207,12 @@ def get_settings() -> Settings:
         db_pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
         db_max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "5")),
         outbox_inline_publish=os.getenv("OUTBOX_INLINE_PUBLISH", "false").strip().lower() == "true",
+        automation_scheduler=os.getenv("AUTOMATION_SCHEDULER", "celery").strip().lower(),
+        backend_public_url=os.getenv("BACKEND_PUBLIC_URL", "").strip().rstrip("/"),
+        qstash_url=os.getenv("QSTASH_URL", "https://qstash.upstash.io").strip().rstrip("/"),
+        qstash_token=os.getenv("QSTASH_TOKEN", "").strip(),
+        qstash_current_signing_key=os.getenv("QSTASH_CURRENT_SIGNING_KEY", "").strip(),
+        qstash_next_signing_key=os.getenv("QSTASH_NEXT_SIGNING_KEY", "").strip(),
         cors_origins=origins,
         frontend_base_url=os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").strip().rstrip("/"),
         cookie_samesite=os.getenv("COOKIE_SAMESITE", "auto").strip().lower(),

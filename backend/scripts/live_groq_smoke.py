@@ -89,7 +89,7 @@ def main() -> int:
         update={
             "app_env": "demo",
             "rag_provider": "groq",
-            "rag_embedding_provider": "sentence_transformers",
+            "rag_embedding_provider": "fastembed",
             "rag_embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
             "rag_embedding_dim": 384,
             "agent_provider": "groq",
@@ -131,7 +131,7 @@ def main() -> int:
             assert len(v1_docs) == 2 and all(d.status == "superseded" for d in v1_docs)
             assert len(v2_docs) == 2 and all(
                 d.status == "ready"
-                and d.embedding_model_version == "sentence-transformers/all-MiniLM-L6-v2-384"
+                and d.embedding_model_version == "fastembed/all-MiniLM-L6-v2-384"
                 for d in v2_docs
             )
 

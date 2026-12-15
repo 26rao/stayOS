@@ -41,6 +41,8 @@ def create_celery_app() -> Celery:
             },
         },
     }
+    if settings.automation_scheduler != "celery":
+        conf["beat_schedule"] = {}
     if redis_url.startswith("rediss://"):
         ssl_opts = {"ssl_cert_reqs": ssl.CERT_REQUIRED}
         conf["broker_use_ssl"] = ssl_opts

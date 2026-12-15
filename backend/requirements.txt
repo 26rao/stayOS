@@ -14,6 +14,7 @@ click-repl==0.4.1
 colorama==0.4.6
 cryptography==51.0.1
 fastapi==0.167.0
+fastembed==0.10.0
 h11==0.16.0
 httpcore==1.0.9
 httptools==0.9.0

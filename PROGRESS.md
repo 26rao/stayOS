@@ -296,3 +296,15 @@ Next task: None (MVP T01–T16 complete; ready for pilot review & hosted deploym
   - Backend deployment/security suite (`tests/test_free_deployment.py`, `test_stays_t05.py`, `test_hardening_t15.py`, `test_deploy_t16.py`, `test_health.py`): **`15 passed in 105.75s`**.
   - Frontend (`NEXT_PUBLIC_API_BASE_URL=https://stayos-api.onrender.com`): `npm run typecheck`, `npm run build` (`15/15` routes), and Playwright `core-journey.spec.ts` (`1/1` passed in `2.6s`).
 
+
+### QStash Hosted Automation & FastEmbed Free-Tier Integration
+- Date: 2026-12-15
+- Scope: Integrated Upstash QStash (`AUTOMATION_SCHEDULER=qstash`) as the free hosted alternative to Celery Worker/Beat with signed `Upstash-Signature` HS256 JWT + SHA-256 body verification (`/api/v1/internal/qstash/{job_name}`), key-rotation support (`QSTASH_CURRENT_SIGNING_KEY` / `QSTASH_NEXT_SIGNING_KEY`), and strict mutual exclusion against Celery (`409` on QStash when `celery`, empty `beat_schedule` and `RuntimeError` on Celery tasks when `qstash`); added `backend/scripts/qstash_schedules.py` (`4` cron schedules, `149` msgs/day). Integrated `fastembed==0.10.0` ONNX `sentence-transformers/all-MiniLM-L6-v2` (384-dim, versioned `fastembed/all-MiniLM-L6-v2-384`), reducing CPU embedding RSS to `204.9 MB` (`237.4 MB` peak) within Render Free's `512 MB` RAM limit, and updated `render.yaml`, `.env.example`, `README.md`, and `docs/deployment.md`.
+- Files changed: `backend/requirements.txt`, `backend/app/core/config.py`, `backend/app/core/security.py`, `backend/app/rag/providers.py`, `backend/app/modules/automation/qstash.py`, `backend/app/modules/automation/router.py`, `backend/app/workflows/celery_app.py`, `backend/app/workflows/tasks.py`, `backend/scripts/qstash_schedules.py`, `backend/scripts/live_groq_smoke.py`, `backend/tests/test_qstash_fastembed.py`, `backend/tests/test_free_deployment.py`, `backend/tests/test_groq_integration.py`, `render.yaml`, `.env.example`, `docs/deployment.md`, `README.md`, `PROGRESS.md`.
+- Verification:
+  - FastEmbed RSS measurement (`fastembed==0.10.0`, `all-MiniLM-L6-v2`): `WorkingSet64=204.9 MB`, `PeakWorkingSet64=237.4 MB` (vs `498–500 MB` / `643.8 MB` peak for PyTorch `sentence-transformers`).
+  - Live Groq connectivity check (`openai/gpt-oss-120b` via `LLM_API`): passed (`139` tokens).
+  - Live 6-scenario Groq + FastEmbed smoke (`scripts/live_groq_smoke.py`): `6/6` passed (`7` requests, `4,019` tokens, `0` `429` errors).
+  - `secret_scan.py`: `0` exposed secrets across tracked files.
+  - Targeted backend regression suite (`test_qstash_fastembed.py`, `test_free_deployment.py`, `test_automation_t09.py`, `test_groq_integration.py`, `test_stays_t05.py`, `test_hardening_t15.py`, `test_health.py`): **`23 passed in 183.89s`**.
+  - Frontend (`NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000` + demo Supabase env): `npm run typecheck`, `npm run build` (`15/15` routes), and Playwright `core-journey.spec.ts` (`1/1` passed in `6.6s`).

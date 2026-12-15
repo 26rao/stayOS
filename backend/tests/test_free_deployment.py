@@ -37,10 +37,21 @@ def test_render_free_and_production_manifests_valid() -> None:
 
     env_map = {item["key"]: item for item in api["envVars"]}
     assert env_map["APP_ENV"]["value"] == "production"
-    assert env_map["RAG_EMBEDDING_PROVIDER"]["value"] == "fake"
+    assert env_map["RAG_EMBEDDING_PROVIDER"]["value"] == "fastembed"
+    assert env_map["AUTOMATION_SCHEDULER"]["value"] == "qstash"
     assert env_map["OUTBOX_INLINE_PUBLISH"]["value"] == "true"
     assert env_map["COOKIE_SAMESITE"]["value"] == "auto"
-    for secret_key in ("DATABASE_URL", "REDIS_URL", "LLM_API", "RAZORPAY_WEBHOOK_SECRET"):
+    assert env_map["QSTASH_URL"]["value"] == "https://qstash.upstash.io"
+    for secret_key in (
+        "DATABASE_URL",
+        "REDIS_URL",
+        "LLM_API",
+        "RAZORPAY_WEBHOOK_SECRET",
+        "BACKEND_PUBLIC_URL",
+        "QSTASH_TOKEN",
+        "QSTASH_CURRENT_SIGNING_KEY",
+        "QSTASH_NEXT_SIGNING_KEY",
+    ):
         assert env_map[secret_key].get("sync") is False
 
     # Future paid worker topology preserved in render.production.yaml
@@ -178,6 +189,9 @@ def test_frontend_exposes_zero_backend_secret_names() -> None:
         "LLM_API",
         "RAZORPAY_WEBHOOK_SECRET",
         "SUPABASE_JWT_SECRET",
+        "QSTASH_TOKEN",
+        "QSTASH_CURRENT_SIGNING_KEY",
+        "QSTASH_NEXT_SIGNING_KEY",
     )
     frontend_src = [
         *(_REPO_ROOT / "frontend" / "app").rglob("*.ts*"),

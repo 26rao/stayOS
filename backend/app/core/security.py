@@ -19,7 +19,11 @@ CSRF_COOKIE_NAME = "stayos_csrf_token"
 CSRF_HEADER_NAME = "X-CSRF-Token"
 
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-_CSRF_EXEMPT_PREFIXES = ("/api/v1/guest/session/exchange", "/api/v1/webhooks/")
+_CSRF_EXEMPT_PREFIXES = (
+    "/api/v1/guest/session/exchange",
+    "/api/v1/webhooks/",
+    "/api/v1/internal/qstash/",
+)
 _AI_PATH_PATTERNS = (
     re.compile(r"^/api/v1/guest/assistant/"),
     re.compile(r"^/api/v1/public/[^/]+/assistant/"),

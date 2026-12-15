@@ -32,7 +32,13 @@ def test_groq_config_and_llm_api_env_resolution(monkeypatch) -> None:
         assert s.effective_llm_api_key == "gsk_test_dummy_key_value"
         assert s.effective_llm_base_url == "https://api.groq.com/openai/v1"
         assert s.effective_llm_model == "openai/gpt-oss-120b"
-        assert s.effective_embedding_provider == "sentence_transformers"
+        assert s.effective_embedding_provider == "fastembed"
+        assert (
+            s.model_copy(
+                update={"rag_embedding_provider": "sentence_transformers"}
+            ).effective_embedding_provider
+            == "sentence_transformers"
+        )
         assert s.effective_embedding_model == "sentence-transformers/all-MiniLM-L6-v2"
         assert s.rag_embedding_dim == 384
 

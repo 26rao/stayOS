@@ -1,6 +1,6 @@
 # StayOS Free Portfolio Deployment Guide
 
-Deploy StayOS completely free without adding billing methods using **Vercel Hobby** (Next.js frontend), **Render Free Web Service** (FastAPI API), **Supabase Free** (PostgreSQL + Auth), **Upstash Free** (TLS Redis), and **Groq Cloud Free** (`openai/gpt-oss-120b` / `openai/gpt-oss-20b`).
+Deploy StayOS completely free without adding billing methods using **Vercel Hobby** (Next.js frontend), **Render Free Web Service** (FastAPI API), **Supabase Free** (PostgreSQL + Auth), **Upstash Free** (TLS Redis + QStash HTTP cron), and **Groq Cloud Free** (`openai/gpt-oss-120b` / `openai/gpt-oss-20b`).
 
 > **Scope & Safety Notice:** Deploy against an **isolated demo database** seeded solely with synthetic fixtures (*The Banyan Courtyard (Demo)*). Never load real guest PII or live payment keys into a portfolio deployment.
 
@@ -15,8 +15,8 @@ Deploy StayOS completely free without adding billing methods using **Vercel Hobb
 | **Database & Auth** | Supabase Free | `500 MB` DB, pauses after 7 days inactivity | Separate demo project; Session Pooler `:5432` (`sslmode=require`) |
 | **Redis** | Upstash Free | TLS `rediss://`, daily command cap | Used for Pub/Sub WebSockets, rate limiting, and optional Celery |
 | **LLM Inference** | Groq Cloud Free | `8,000` TPM / `1,000` RPD (`gpt-oss-120b`) | `RAG_PROVIDER=groq`, `AGENT_PROVIDER=groq`, `LLM_API` |
-| **Embeddings** | Render Free constraint | Local `all-MiniLM-L6-v2` measured `498–500 MB` RSS (`644 MB` peak) | Set `RAG_EMBEDDING_PROVIDER=fake` on Render `512 MB` Free; hybrid keyword+RRF still works (`100%` Recall@5) |
-| **Background Jobs** | Local Demo Mode | Render Free has no background workers | `OUTBOX_INLINE_PUBLISH=true` handles live WebSockets on Render; run Celery Worker + Beat locally during live demos |
+| **Embeddings** | FastEmbed ONNX (`fastembed==0.10.0`) | PyTorch `sentence-transformers` measured `498–500 MB` RSS (`644 MB` peak); FastEmbed `all-MiniLM-L6-v2` measured `204.9 MB` RSS (`237.4 MB` peak) | `RAG_EMBEDDING_PROVIDER=fastembed` delivers real CPU 384-dim `pgvector` embeddings inside Render's `512 MB` limit |
+| **Background Jobs** | Upstash QStash (`AUTOMATION_SCHEDULER=qstash`) | Render Free has no background workers; QStash free tier allows `<= 10` schedules and daily quota | `OUTBOX_INLINE_PUBLISH=true` powers immediate WebSockets; 4 signed QStash cron schedules (`149` msgs/day total) run outbox sweep, escalations, low-stock, and arrival reminders |
 
 *(Future paid upgrade topology with dedicated `stayos-worker` and `stayos-scheduler` is preserved in [render.production.yaml](../render.production.yaml).)*
 
@@ -72,6 +72,12 @@ Set these **Environment Variables** on Render (replace placeholders with your ac
 | `DB_POOL_SIZE` | `3` | Fits free Supabase session pooler limits |
 | `DB_MAX_OVERFLOW` | `2` | Caps max concurrent API connections |
 | `OUTBOX_INLINE_PUBLISH` | `true` | Publishes WebSocket & notification outbox events immediately without a paid worker |
+| `AUTOMATION_SCHEDULER` | `qstash` | Enables signed QStash callbacks and disables Celery Beat to prevent duplicate scheduling |
+| `BACKEND_PUBLIC_URL` | `https://<your-api>.onrender.com` | Canonical HTTPS URL verified against QStash JWT `sub` claim (set once Render URL exists) |
+| `QSTASH_URL` | `https://qstash.upstash.io` | Upstash QStash REST endpoint |
+| `QSTASH_TOKEN` | `<YOUR_QSTASH_TOKEN>` | QStash REST API token (Secret — never expose on frontend) |
+| `QSTASH_CURRENT_SIGNING_KEY` | `<YOUR_QSTASH_CURRENT_KEY>` | HS256 JWT verification key for `Upstash-Signature` (Secret) |
+| `QSTASH_NEXT_SIGNING_KEY` | `<YOUR_QSTASH_NEXT_KEY>` | Secondary QStash signing key for zero-downtime key rotation (Secret) |
 | `COOKIE_SAMESITE` | `auto` | Emits `SameSite=None; Secure` automatically for HTTPS Vercel <-> Render cookies |
 | `FRONTEND_BASE_URL` | `https://<your-app>.vercel.app` | **Required so room QR codes embed the Vercel URL, not `localhost`** |
 | `CORS_ORIGINS` | `https://<your-app>.vercel.app` | Exact HTTPS Vercel origin (comma-separated if adding a custom domain; `*` is disallowed) |
@@ -79,7 +85,7 @@ Set these **Environment Variables** on Render (replace placeholders with your ac
 | `SUPABASE_JWT_AUDIENCE` | `authenticated` | Matches Supabase access tokens |
 | `RAG_PROVIDER` | `groq` | Uses Groq Cloud OpenAI-compatible API |
 | `AGENT_PROVIDER` | `groq` | Routes guest & booking assistants via Groq |
-| `RAG_EMBEDDING_PROVIDER` | `fake` | Keeps API RAM under Render's `512 MB` limit (~`100 MB` vs `~500–644 MB` for local MiniLM) |
+| `RAG_EMBEDDING_PROVIDER` | `fastembed` | Lightweight ONNX `all-MiniLM-L6-v2` (`204.9 MB` RSS / `237.4 MB` peak, fits Render `512 MB`) |
 | `RAG_CHAT_MODEL` | `openai/gpt-oss-120b` | Alternative: `openai/gpt-oss-20b` |
 | `LLM_API` | `<YOUR_GROQ_API_KEY>` | Existing Groq key variable (Secret) |
 | `RATE_LIMIT_ENABLED` | `true` | Protects public/auth/AI endpoints from abuse |
@@ -133,11 +139,34 @@ cd backend
 
 ---
 
-## 4. Free Live Demo Mode (Optional Local Worker + Beat)
+## 4. Hosted QStash Schedules & Optional Local Celery
 
-Render Free runs the API with `OUTBOX_INLINE_PUBLISH=true`, so WebSockets (`/ws/hotels/{id}`, `/ws/guest`) already update live in real time over `wss://` with zero background worker.
+StayOS supports **either** `AUTOMATION_SCHEDULER=qstash` (hosted free tier on Render) **or** `AUTOMATION_SCHEDULER=celery` (local worker + Beat or paid `render.production.yaml`), enforced server-side so both schedulers never fire duplicate jobs:
+- When `AUTOMATION_SCHEDULER=qstash`, Celery Beat registers an empty schedule and Celery tasks refuse execution (`RuntimeError`).
+- When `AUTOMATION_SCHEDULER=celery`, `/api/v1/internal/qstash/*` rejects callbacks with `409 scheduler_mode_mismatch`.
 
-If you also want scheduled Beat jobs (overdue task escalations, low-stock alerts, arrival reminders) active during a live portfolio walkthrough without paying for Render workers, run Celery Worker + Beat **locally** pointed at your hosted demo `.env` (`DATABASE_URL` + `REDIS_URL`):
+### Register QStash schedules (after Render backend URL is live)
+
+Once `https://<your-api>.onrender.com` is live and `BACKEND_PUBLIC_URL`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, and `QSTASH_NEXT_SIGNING_KEY` are configured on Render:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts/qstash_schedules.py --sync --backend-url https://<your-api>.onrender.com
+.\.venv\Scripts\python.exe scripts/qstash_schedules.py --list
+```
+
+Schedules registered (`4` schedules, `149` calls/day total):
+
+| Schedule ID | Cron (UTC) | Endpoint | Purpose |
+| --- | --- | --- | --- |
+| `stayos-outbox` | `*/30 * * * *` | `/api/v1/internal/qstash/outbox` | Catch-up outbox sweep alongside inline publishing |
+| `stayos-overdue-tasks` | `*/15 * * * *` | `/api/v1/internal/qstash/overdue-tasks` | Overdue task escalation notifications |
+| `stayos-low-stock` | `0 */6 * * *` | `/api/v1/internal/qstash/low-stock` | Inventory low-stock alert notifications |
+| `stayos-arrival-reminders` | `0 8 * * *` | `/api/v1/internal/qstash/arrival-reminders` | Pre-arrival reminders (`dedupe_key` protected) |
+
+### Optional local Celery mode (development only)
+
+Keep `AUTOMATION_SCHEDULER=celery` in local `.env` if developing against Celery Worker + Beat without QStash:
 
 ```powershell
 # Terminal A (local laptop -> hosted Supabase + Upstash)
@@ -149,7 +178,7 @@ cd backend
 .\.venv\Scripts\celery.exe -A app.workflows.celery_app beat --loglevel=info
 ```
 
-Because outbox rows already processed inline carry `processed_at != NULL`, the local worker skips them without duplicate notifications.
+Never run local Celery Beat while QStash schedules are also active against the same database (`notification.dedupe_key` and `outbox.processed_at` protect data integrity, and `AUTOMATION_SCHEDULER` prevents dual scheduling).
 
 ---
 
@@ -167,7 +196,9 @@ Because outbox rows already processed inline carry `processed_at != NULL`, the l
 | --- | --- | --- |
 | First API call takes ~30–50s or times out | Render Free Web Service spun down after 15 min idle | Hit `/health` first to wake Render before starting a live demo |
 | `alembic upgrade head` hangs or fails advisory lock | Using Supabase Transaction Pooler port `6543` | Switch `DATABASE_URL` to Supabase **Session Pooler port `5432`** |
-| `502` or OOM restart on Render Free | Real `sentence-transformers` exceeds `512 MB` RAM (`~500–644 MB` RSS) | Ensure Render installs `requirements.txt` only and sets `RAG_EMBEDDING_PROVIDER=fake` |
+| `502` or OOM restart on Render Free | Using PyTorch `requirements-embeddings.txt` instead of default `fastembed` | Ensure Render installs `requirements.txt` only and sets `RAG_EMBEDDING_PROVIDER=fastembed` (`~205 MB` RSS vs `~500–644 MB` for PyTorch) |
+| `401 invalid_qstash_signature` on QStash callbacks | `BACKEND_PUBLIC_URL` missing/mismatched or wrong `QSTASH_*_SIGNING_KEY` | Verify `BACKEND_PUBLIC_URL=https://<your-api>.onrender.com` (no trailing slash) and copy current + next signing keys from Upstash Console |
+| `409 scheduler_mode_mismatch` on `/api/v1/internal/qstash/*` | `AUTOMATION_SCHEDULER` still set to `celery` | Set `AUTOMATION_SCHEDULER=qstash` on Render (and do not run local Celery Beat simultaneously) |
 | `403 csrf_invalid` or missing guest cookie across domains | `CORS_ORIGINS` / `FRONTEND_BASE_URL` still set to `http://localhost:3000` or `COOKIE_SAMESITE=lax` | Set `FRONTEND_BASE_URL` and `CORS_ORIGINS` to exact `https://<your-app>.vercel.app` and `COOKIE_SAMESITE=auto` (or `none`) |
 | `429 llm_quota_exhausted` during concierge demo | Groq free tier `8,000` TPM / `1,000` RPD reached | Wait `Retry-After` window (~few seconds for TPM) or switch `RAG_CHAT_MODEL=openai/gpt-oss-20b` |
 | WebSocket stays `"reconnecting"` | `NEXT_PUBLIC_API_BASE_URL` has trailing slash or non-`rediss://` Upstash URL | Ensure `NEXT_PUBLIC_API_BASE_URL=https://<api>.onrender.com` and Upstash URL uses `rediss://` |

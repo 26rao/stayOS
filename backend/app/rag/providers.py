@@ -252,6 +252,59 @@ class _SentenceTransformerEmbedder:
         return [[float(x) for x in row] for row in rows]
 
 
+@lru_cache(maxsize=2)
+def _load_fastembed_model(model_name: str):
+    try:
+        from fastembed import TextEmbedding
+    except ImportError as exc:
+        raise AppError(
+            503,
+            "embedding_provider_unconfigured",
+            "fastembed package is required for low-memory ONNX embeddings.",
+        ) from exc
+    return TextEmbedding(model_name=model_name)
+
+
+class _FastEmbedder:
+    """Lightweight CPU ONNX embedder via fastembed (no PyTorch dependency)."""
+
+    def __init__(self, model_name: str, dims: int) -> None:
+        self.model_name = model_name
+        self.dims = dims
+        short_name = model_name.rsplit("/", 1)[-1]
+        self.model_version = f"fastembed/{short_name}-{dims}"
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        model = _load_fastembed_model(self.model_name)
+        vectors = list(model.embed(texts))
+        rows: list[list[float]] = []
+        for vec in vectors:
+            vals = [float(x) for x in vec.tolist()]
+            if len(vals) != self.dims:
+                raise AppError(
+                    500,
+                    "embedding_dimension_mismatch",
+                    f"Expected {self.dims}-dim embeddings, got {len(vals)}",
+                )
+            norm = math.sqrt(sum(x * x for x in vals))
+            if norm > 0:
+                vals = [x / norm for x in vals]
+            rows.append(vals)
+        return rows
+
+
+def _make_local_embedder(
+    provider: str, model_name: str, dims: int
+) -> _SentenceTransformerEmbedder | _FastEmbedder | None:
+    if provider == "fastembed":
+        return _FastEmbedder(model_name, dims)
+    if provider == "sentence_transformers":
+        return _SentenceTransformerEmbedder(model_name, dims)
+    return None
+
+
 class OpenAICompatibleRagProvider:
     """Live LLM answer generation (Groq / OpenAI-compatible) + configurable embedding backend."""
 
@@ -270,16 +323,16 @@ class OpenAICompatibleRagProvider:
         self.embedding_model = settings.effective_embedding_model
         self.chat_model = settings.effective_llm_model
         self.dims = settings.rag_embedding_dim
-        if self.embedding_provider == "sentence_transformers":
-            self._local_embedder: _SentenceTransformerEmbedder | None = (
-                _SentenceTransformerEmbedder(self.embedding_model, self.dims)
+        self._local_embedder: _SentenceTransformerEmbedder | _FastEmbedder | None = (
+            _make_local_embedder(
+                self.embedding_provider, self.embedding_model, self.dims
             )
+        )
+        if self._local_embedder is not None:
             self.model_version = self._local_embedder.model_version
         elif self.embedding_provider == "fake":
-            self._local_embedder = None
             self.model_version = f"fake-hash-rag-v1-{self.dims}"
         else:
-            self._local_embedder = None
             self.model_version = f"{self.embedding_model}-{self.dims}"
 
     def _headers(self) -> dict[str, str]:
@@ -381,10 +434,12 @@ def get_rag_provider(settings: Settings) -> RagProvider:
     if settings.rag_provider in ("groq", "openai_compatible"):
         return OpenAICompatibleRagProvider(settings)
     fake = FakeDeterministicRagProvider(dims=settings.rag_embedding_dim)
-    if settings.effective_embedding_provider == "sentence_transformers":
-        embedder = _SentenceTransformerEmbedder(
-            settings.effective_embedding_model, settings.rag_embedding_dim
-        )
+    embedder = _make_local_embedder(
+        settings.effective_embedding_provider,
+        settings.effective_embedding_model,
+        settings.rag_embedding_dim,
+    )
+    if embedder is not None:
         fake.embed = embedder.embed  # type: ignore[method-assign]
         fake.model_version = embedder.model_version
     return fake

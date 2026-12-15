@@ -68,7 +68,7 @@ flowchart LR
     Core --> DB[("PostgreSQL")]
     RAG --> DB
 
-    DB -->|Outbox| Worker["Celery"]
+    DB -->|Outbox| Worker["Celery / QStash"]
     Worker --> Redis[("Redis")]
     Redis --> WS["WebSockets"]
     WS --> UI
@@ -147,10 +147,10 @@ Deterministic evaluation uses `fake` adapters (56 scenarios). Live held-out eval
 | Frontend | Next.js, React, TypeScript, Tailwind CSS |
 | Backend | Python, FastAPI, Pydantic, SQLAlchemy |
 | Database | PostgreSQL, pgvector, Alembic |
-| AI | LangGraph, Hybrid RAG, Groq Cloud (`openai/gpt-oss-120b`/`20b`), `all-MiniLM-L6-v2` |
-| Automation | Celery, Celery Beat, Redis |
+| AI | LangGraph, Hybrid RAG, Groq Cloud (`openai/gpt-oss-120b`/`20b`), FastEmbed (`all-MiniLM-L6-v2` ONNX) |
+| Automation | Upstash QStash (hosted HTTP cron) or Celery + Beat (local), Redis |
 | Real-time | WebSockets, Redis Pub/Sub |
-| Infrastructure | Docker, Supabase, Upstash, GitHub Actions |
+| Infrastructure | Render, Vercel, Supabase, Upstash (Redis + QStash), Docker, GitHub Actions |
 | Testing | Pytest, Playwright, Custom AI Evaluations |
 
 ## Quick Start
@@ -183,9 +183,7 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-# Optional for real CPU 384-dim embeddings (requires >= 1 GB RAM; measured ~500 MB WorkingSet):
-# pip install --index-url https://download.pytorch.org/whl/cpu torch
-# pip install -r requirements-embeddings.txt
+# fastembed is included in requirements.txt (~205 MB RSS ONNX MiniLM embeddings)
 alembic upgrade head
 python -m app.db.seed
 uvicorn app.main:app --reload
@@ -193,8 +191,9 @@ uvicorn app.main:app --reload
 
 ### 3. Automation
 
-Run each command in a separate terminal from `backend/`
-with the virtual environment activated.
+Choose **one** scheduler via `AUTOMATION_SCHEDULER` (never run both simultaneously):
+- **Free hosted (`AUTOMATION_SCHEDULER=qstash`):** Signed Upstash QStash HTTP schedules invoke `/api/v1/internal/qstash/*` (see [Free Deployment Guide](docs/deployment.md)).
+- **Local development (`AUTOMATION_SCHEDULER=celery`):** Run Celery Worker and Beat in separate terminals from `backend/`:
 
 ```powershell
 celery -A app.workflows.celery_app worker --loglevel=info --pool=solo
@@ -261,7 +260,9 @@ stayOS/
 - [AI Evaluation Report (Live Groq Held-Out)](docs/live_groq_evaluation_report.md)
 - [Implementation Specification](IMPLEMENTATION_PLAN.md)
 - [Engineering Progress](PROGRESS.md)
-- [Deployment Configuration](render.yaml)
+- [Free Portfolio Deployment Guide](docs/deployment.md)
+- [Deployment Blueprint (Render Free)](render.yaml)
+- [Deployment Blueprint (Paid Workers)](render.production.yaml)
 
 ## Roadmap
 

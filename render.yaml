@@ -1,6 +1,6 @@
 # Free Portfolio Deployment Blueprint for Render Free Web Service (512 MB RAM).
-# Background Celery worker & Beat run locally against hosted Supabase + Upstash during demos.
-# For the future paid multi-service worker + Beat topology, see render.production.yaml.
+# Background automation uses Upstash QStash signed HTTP callbacks (AUTOMATION_SCHEDULER=qstash).
+# Celery worker & Beat remain optional for local dev; see render.production.yaml for paid workers.
 services:
   - type: web
     name: stayos-api
@@ -28,7 +28,19 @@ services:
       - key: AGENT_PROVIDER
         value: groq
       - key: RAG_EMBEDDING_PROVIDER
-        value: fake
+        value: fastembed
+      - key: AUTOMATION_SCHEDULER
+        value: qstash
+      - key: BACKEND_PUBLIC_URL
+        sync: false
+      - key: QSTASH_URL
+        value: https://qstash.upstash.io
+      - key: QSTASH_TOKEN
+        sync: false
+      - key: QSTASH_CURRENT_SIGNING_KEY
+        sync: false
+      - key: QSTASH_NEXT_SIGNING_KEY
+        sync: false
       - key: RAG_CHAT_MODEL
         value: openai/gpt-oss-120b
       - key: RATE_LIMIT_ENABLED
