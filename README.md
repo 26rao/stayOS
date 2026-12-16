@@ -44,8 +44,9 @@ Built for independent hotels, it combines agentic AI, hybrid RAG,
 and event-driven automation to reduce manual work while preserving
 transactional integrity and operational control.
 
-> **Project status:** MVP implemented and tested. Public deployment
-> and live-model benchmarking are pending.
+> **Project status:** Role-based UX redesign, backend API, and live
+> demo deployment (`https://stay-os-eight.vercel.app` / `https://stayos-api-p5sf.onrender.com`)
+> are verified; commercial pilot hardening remains ongoing.
 
 ## Features
 
@@ -284,7 +285,7 @@ stayOS/
 - [x] Billing, inventory, and business intelligence
 - [x] Automated testing and deterministic AI evaluation
 - [x] Live LLM benchmarking (Groq Cloud + CPU `all-MiniLM-L6-v2`)
-- [ ] Public deployment
+- [x] Public deployment (Vercel Hobby + Render Free + Supabase + Upstash)
 - [ ] Commercial pilot validation
 
 ## License

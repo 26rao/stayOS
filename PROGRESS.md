@@ -360,3 +360,18 @@ Next task: None (MVP T01–T16 complete; ready for pilot review & hosted deploym
   - Frontend: `npm run typecheck` (`0` errors), `npm run build` (`16/16` routes), and `npx playwright test` (**`7 passed in 16.9s`**).
   - Backend: `tests/test_stays_t05.py` (**`3 passed in 80.10s`**) and `tests/test_reservations_t04.py tests/test_hardening_t15.py` (**`4 passed in 120.03s`**) passed cleanly after final test edits; prior combined suite (`task-2990`) passed `28/29` across T03–T16 suites with the sole `test_stays_t05` DNS glitch now verified green.
 - Remaining manual step before merging `feat/role-based-ux-redesign` -> `main`: Configure `CORS_ORIGINS=https://stay-os-eight.vercel.app` and `FRONTEND_BASE_URL=https://stay-os-eight.vercel.app` in Render environment settings so live Vercel preview/production requests pass CORS preflight.
+
+### Release Verification & Main Deployment
+- Date: 2026-12-16
+- Release commit merged to `main`: `108d4dce56c60d178cbb9b50201981422bcb1328` (merging `feat/role-based-ux-redesign` after `2af1729`)
+- Pre-merge Verification:
+  - Branch diff & migration review (`origin/main..HEAD`): 50 changed files verified cleanly; `alembic heads` at `0013 (head)` (`0013_add_manager_role.py` backward-compatible additive `'manager'` check-constraint update); `secret_scan.py` passed (`0` exposed secrets).
+  - Clean full backend suite against isolated `TEST_DATABASE_URL`: **`48 passed in 1375.97s`**.
+  - Repeated reservation concurrency verification (`test_concurrent_overlapping_bookings_with_independent_db_connections`): **2/2 consecutive runs passed** (`50.60s` and `63.79s`).
+  - Frontend build & mocked Playwright verification (unchanged since `60533d0`): `npm run typecheck` (`0` errors), `npm run build` (`16/16` routes), `npx playwright test` (`7 passed in 16.9s`).
+  - Updated `README.md` with captured `docs/screenshots/*.png` previews and explicit distinction between mocked browser tests and live deployment verification.
+- Post-push CI & Live Deployment Verification:
+  - GitHub Actions on `108d4dc`: `backend` (`success`) and `frontend-and-e2e` (`success`).
+  - Live Render API (`https://stayos-api-p5sf.onrender.com`): `/health` (`200`, after initial cold-start wake), `/health/ready` (`200`, `postgres=ok`, `extensions=["btree_gist","vector"]`, `redis=ok`), `OPTIONS` CORS preflight (`200`, `access-control-allow-origin: https://stay-os-eight.vercel.app`), and public availability `/api/v1/public/banyan-courtyard-demo/availability` (`200`, `"The Banyan Courtyard (Demo)"`, CORS header present).
+  - Live Vercel Frontend (`https://stay-os-eight.vercel.app`): `/` (`200`, serving redesigned `"Intelligent hospitality"` landing page and `"Book a Stay"` CTA), `/booking/banyan-courtyard-demo` (`200`), and `/login` (`200`).
+- Manual follow-up for operator: Confirm Render `FRONTEND_BASE_URL` / `CORS_ORIGINS` and Vercel `NEXT_PUBLIC_API_BASE_URL` / Supabase redirect URLs are kept aligned if custom domains or additional preview origins are added, and exercise an authenticated staff/owner login + QStash schedule check in the browser when seeding/demonstrating the hosted instance.
