@@ -308,7 +308,7 @@ def assign_staff_task(
         if membership_id is not None and membership_id != actor_membership.id:
             raise AppError(403, "forbidden", "Department staff can only self-assign tasks")
         target_id = actor_membership.id
-    elif actor_membership.role in ("owner", "reception"):
+    elif actor_membership.role in ("owner", "manager", "reception"):
         if membership_id is not None:
             target = session.scalar(
                 select(Membership).where(
@@ -392,7 +392,7 @@ def transition_staff_task(
             raise AppError(
                 403, "forbidden", "Task must be assigned to you before updating"
             )
-    elif actor_membership.role not in ("owner", "reception"):
+    elif actor_membership.role not in ("owner", "manager", "reception"):
         raise AppError(403, "forbidden", "Insufficient permissions to update tasks")
 
     allowed = ALLOWED_TASK_TRANSITIONS.get(task.status, set())

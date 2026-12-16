@@ -40,7 +40,9 @@ def get_my_invoice(
 @router.get("/hotels/{hotel_id}/stays/{stay_id}/invoice", response_model=InvoiceOut)
 def get_hotel_stay_invoice(
     stay_id: uuid.UUID,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> InvoiceOut:
     return get_stay_invoice(db, hotel_id=ctx.hotel_id, stay_id=stay_id)
@@ -52,7 +54,9 @@ def get_hotel_stay_invoice(
 )
 def post_finalize_invoice(
     stay_id: uuid.UUID,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> InvoiceOut:
     return finalize_stay_invoice(db, hotel_id=ctx.hotel_id, stay_id=stay_id)
@@ -65,7 +69,9 @@ def post_finalize_invoice(
 def post_record_payment(
     invoice_id: uuid.UUID,
     payload: RecordPaymentRequest,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> InvoiceOut:
     return record_invoice_payment(
@@ -80,7 +86,9 @@ def post_record_payment(
 def post_check_out(
     stay_id: uuid.UUID,
     payload: CheckOutRequest | None = None,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> CheckOutOut:
     req = payload or CheckOutRequest()
@@ -101,7 +109,9 @@ def post_check_out(
 )
 def post_create_razorpay_test_order(
     invoice_id: uuid.UUID,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> RazorpayTestOrderOut:
     return create_razorpay_test_order(

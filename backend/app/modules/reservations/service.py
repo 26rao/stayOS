@@ -265,6 +265,7 @@ def create_public_reservation(
             (RoomType.id == Room.type_id) & (RoomType.hotel_id == Room.hotel_id),
         )
         .where(Room.id == payload.room_id, Room.hotel_id == hotel.id)
+        .with_for_update(of=Room)
     ).first()
     if room_row is None:
         raise AppError(404, "not_found", "Room not found for this hotel")

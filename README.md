@@ -23,7 +23,17 @@ automation, and real-time guest experiences.
 
 </div>
 
-<!-- Add actual product screenshots here when available. -->
+## Product Preview
+
+Captured from Playwright verification across desktop (`1280×800`), tablet (`768×1024`), and mobile (`390×844`) viewports using mocked API responses:
+
+| Public Landing (Mobile) | Public Booking (Mobile) |
+| :---: | :---: |
+| ![StayOS landing page on mobile](docs/screenshots/landing-mobile.png) | ![StayOS booking portal on mobile](docs/screenshots/booking-mobile.png) |
+
+| Manager Hub (Tablet) | Owner Overview (Desktop) |
+| :---: | :---: |
+| ![StayOS manager operations hub on tablet](docs/screenshots/manager-hub-tablet.png) | ![StayOS owner executive overview on desktop](docs/screenshots/owner-overview-desktop.png) |
 
 ## Overview
 
@@ -117,8 +127,8 @@ Deterministic business services enforce all transactional rules.
 
 | Metric | Recorded Result |
 | :--- | ---: |
-| Backend automated tests | 37 passed |
-| Application routes built | 15 |
+| Backend automated tests | 48 passed |
+| Application routes built | 16 |
 | Synthetic AI evaluation scenarios | 56 |
 | Hybrid RAG Recall@5 | 100% |
 | RAG groundedness | 97.06% |
@@ -238,7 +248,8 @@ npm run build
 npx playwright test
 ```
 
-Frontend browser tests currently use mocked API responses.
+- **Mocked browser verification:** `npx playwright test` (`7 passed` across `core-journey.spec.ts`, `auth-and-roles.spec.ts`, and `roles-and-responsive.spec.ts`) runs against Next.js using mocked API routes to verify responsive layout, role gating, and UI workflows deterministically.
+- **Live deployment verification:** Live connectivity, CORS preflight, database readiness, and public booking availability are verified directly against the deployed Render API (`https://stayos-api-p5sf.onrender.com`) and Vercel frontend (`https://stay-os-eight.vercel.app`), while live LLM + DB execution is verified via `backend/scripts/live_groq_smoke.py`.
 
 ## Repository Structure
 

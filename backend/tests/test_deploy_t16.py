@@ -66,7 +66,7 @@ def test_full_demo_seed_idempotency_policy_rag_and_demo_reset_guard(
             )
         )
         assert set(STAFF_ROLES).issubset(roles)
-        assert len(DEMO_ROLE_USER_IDS) == 5
+        assert len(DEMO_ROLE_USER_IDS) == len(STAFF_ROLES)
 
         assert (
             session.scalar(

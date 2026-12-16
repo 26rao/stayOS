@@ -135,6 +135,7 @@ def test_security_headers_redacted_logs_cors_rate_limits_and_csrf(
     assert test_settings.effective_cors_origins == ["http://localhost:3000"]
     monkeypatch.setattr("app.core.security.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.modules.stays.router.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.core.security.time.time", lambda: 1_760_000_010.0)
     reset_rate_limiter(test_settings.normalized_redis_url)
 
     SessionLocal = sessionmaker(

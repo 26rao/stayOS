@@ -1,22 +1,20 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
+import { IconUtensils } from "@/components/ui/icons";
 import {
-  ApiError,
-  apiFetch,
-  clearStoredToken,
-  getStoredToken,
-} from "@/lib/api";
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  Skeleton,
+} from "@/components/ui/primitives";
+import { apiFetch, getStoredToken } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
-
-interface Hotel {
-  id: string;
-  name: string;
-  role: string;
-}
 
 interface OrderItem {
   id: string;
@@ -57,99 +55,83 @@ const NEXT_ACTIONS: Record<
   cancelled: [],
 };
 
+function orderStatusBadge(
+  status: Order["status"],
+): "gold" | "warning" | "forest" | "success" | "danger" | "neutral" {
+  switch (status) {
+    case "placed":
+      return "gold";
+    case "accepted":
+    case "preparing":
+      return "warning";
+    case "ready":
+      return "forest";
+    case "delivered":
+      return "success";
+    case "cancelled":
+      return "danger";
+  }
+}
+
 export default function KitchenQueuePage() {
-  const router = useRouter();
-  const [hotels, setHotels] = useState<Hotel[]>([]);
-  const [selectedHotelId, setSelectedHotelId] = useState("");
+  const { activeMembership, activeRole } = useAuth();
+  const hotelId = activeMembership?.hotel_id ?? "";
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedHotel = hotels.find((h) => h.id === selectedHotelId) ?? null;
-  const canTransition = ["owner", "reception", "kitchen"].includes(
-    selectedHotel?.role ?? "",
-  );
+  const canTransition =
+    activeRole !== null &&
+    ["owner", "manager", "reception", "kitchen"].includes(activeRole);
 
-  const loadOrders = useCallback(async (hotelId: string, status: string) => {
-    const qs = new URLSearchParams({ limit: "100" });
-    if (status) qs.set("status", status);
-    const res = await apiFetch<{ items: Order[] }>(
-      `/api/v1/hotels/${hotelId}/orders?${qs.toString()}`,
-    );
-    setOrders(res.items);
-  }, []);
-
-  const syncKitchen = useCallback(async () => {
-    if (selectedHotelId) {
-      await loadOrders(selectedHotelId, statusFilter);
-    }
-  }, [loadOrders, selectedHotelId, statusFilter]);
-
-  const realtimeStatus = useRealtimeSync({
-    path: selectedHotelId ? `/api/v1/ws/hotels/${selectedHotelId}` : null,
-    token: getStoredToken(),
-    enabled: Boolean(selectedHotelId),
-    onSync: syncKitchen,
-  });
-
-  useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
-
-    let cancelled = false;
-    async function init() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await apiFetch<{ items: Hotel[] }>("/api/v1/hotels?limit=50");
-        if (cancelled) return;
-        setHotels(res.items);
-        if (res.items.length > 0) {
-          const firstId = res.items[0].id;
-          setSelectedHotelId(firstId);
-          await loadOrders(firstId, "");
-        }
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          clearStoredToken();
-          router.replace("/login");
-          return;
-        }
-        setError(err instanceof Error ? err.message : "Failed to load orders");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    init();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadOrders, router]);
-
-  async function handleFilterChange(hotelId: string, status: string) {
-    setSelectedHotelId(hotelId);
-    setStatusFilter(status);
-    setLoading(true);
+  const loadOrders = useCallback(async (targetHotelId: string, status: string) => {
+    if (!targetHotelId) return;
     setError(null);
     try {
-      await loadOrders(hotelId, status);
+      const qs = new URLSearchParams({ limit: "100" });
+      if (status) qs.set("status", status);
+      const res = await apiFetch<{ items: Order[] }>(
+        `/api/v1/hotels/${targetHotelId}/orders?${qs.toString()}`,
+      );
+      setOrders(res.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load orders");
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!hotelId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    void loadOrders(hotelId, statusFilter);
+  }, [hotelId, loadOrders, statusFilter]);
+
+  const syncKitchen = useCallback(async () => {
+    if (hotelId) {
+      await loadOrders(hotelId, statusFilter);
+    }
+  }, [hotelId, loadOrders, statusFilter]);
+
+  const realtimeStatus = useRealtimeSync({
+    path: hotelId ? `/api/v1/ws/hotels/${hotelId}` : null,
+    token: getStoredToken(),
+    enabled: Boolean(hotelId),
+    onSync: syncKitchen,
+  });
 
   async function handleTransition(orderId: string, targetStatus: string) {
-    if (!selectedHotelId) return;
+    if (!hotelId) return;
     setError(null);
     try {
       const updated = await apiFetch<Order>(
-        `/api/v1/hotels/${selectedHotelId}/orders/${orderId}/transition`,
+        `/api/v1/hotels/${hotelId}/orders/${orderId}/transition`,
         {
           method: "POST",
           body: JSON.stringify({ target_status: targetStatus }),
@@ -161,136 +143,176 @@ export default function KitchenQueuePage() {
     }
   }
 
+  const queueCounts = useMemo(
+    () => ({
+      placed: orders.filter((o) => o.status === "placed").length,
+      preparing: orders.filter(
+        (o) => o.status === "accepted" || o.status === "preparing",
+      ).length,
+      ready: orders.filter((o) => o.status === "ready").length,
+    }),
+    [orders],
+  );
+
+  const visibleOrders = orders.filter((o) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      o.room_number.toLowerCase().includes(q) ||
+      o.guest_name.toLowerCase().includes(q) ||
+      o.items.some((i) => i.menu_item_name.toLowerCase().includes(q))
+    );
+  });
+
   return (
-    <main className="mx-auto max-w-4xl px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium uppercase tracking-wider text-slate-500"
-          >
-            StayOS
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Kitchen Order Queue
-          </h1>
-          {realtimeStatus !== "idle" && (
-            <p className="text-xs text-slate-500">Sync: {realtimeStatus}</p>
-          )}
-        </div>
-        <Link
-          href="/staff/reservations"
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Reception
-        </Link>
-      </header>
+    <AuthenticatedShell
+      title="Kitchen Preparation Queue"
+      subtitle="Live room-service order tickets, kitchen prep transitions, and delivery handoff."
+      allowedRoles={["owner", "manager", "reception", "kitchen"]}
+      actions={
+        realtimeStatus !== "idle" ? (
+          <Badge variant={realtimeStatus === "live" ? "success" : "neutral"}>
+            Sync: {realtimeStatus}
+          </Badge>
+        ) : undefined
+      }
+    >
+      <div className="space-y-5">
+        {error && (
+          <ErrorBanner
+            message={error}
+            onRetry={() => void loadOrders(hotelId, statusFilter)}
+          />
+        )}
 
-      {error && (
-        <p
-          role="alert"
-          className="mt-4 rounded-md bg-red-50 px-4 py-2.5 text-sm text-red-700"
-        >
-          {error}
-        </p>
-      )}
+        <section className="grid grid-cols-3 gap-3">
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Incoming Tickets</p>
+            <p className="mt-1 text-xl font-semibold text-ink">
+              {queueCounts.placed}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">In Preparation</p>
+            <p className="mt-1 text-xl font-semibold text-amber-800">
+              {queueCounts.preparing}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Ready for Runner</p>
+            <p className="mt-1 text-xl font-semibold text-forest">
+              {queueCounts.ready}
+            </p>
+          </Card>
+        </section>
 
-      {loading ? (
-        <p className="mt-8 text-sm text-slate-500">Loading kitchen queue...</p>
-      ) : hotels.length === 0 ? (
-        <p className="mt-8 rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-          No active hotel memberships found.
-        </p>
-      ) : (
-        <div className="mt-6 space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              aria-label="Property"
-              value={selectedHotelId}
-              onChange={(e) => handleFilterChange(e.target.value, statusFilter)}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
-            >
-              {hotels.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.role})
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Order status filter"
-              value={statusFilter}
-              onChange={(e) =>
-                handleFilterChange(selectedHotelId, e.target.value)
-              }
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
-            >
-              <option value="">All statuses</option>
-              <option value="placed">placed</option>
-              <option value="accepted">accepted</option>
-              <option value="preparing">preparing</option>
-              <option value="ready">ready</option>
-              <option value="delivered">delivered</option>
-              <option value="cancelled">cancelled</option>
-            </select>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { value: "", label: "All" },
+              { value: "placed", label: "Placed" },
+              { value: "accepted", label: "Accepted" },
+              { value: "preparing", label: "Preparing" },
+              { value: "ready", label: "Ready" },
+              { value: "delivered", label: "Delivered" },
+            ].map((tab) => (
+              <button
+                key={tab.label}
+                type="button"
+                onClick={() => setStatusFilter(tab.value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                  statusFilter === tab.value
+                    ? "bg-forest text-white"
+                    : "border border-border-warm bg-surface text-ink-muted hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          {orders.length === 0 ? (
-            <p className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-              No orders in this queue.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {orders.map((order) => (
-                <li
-                  key={order.id}
-                  className="rounded-lg border border-slate-200 bg-white p-4 text-sm"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+          <input
+            type="search"
+            placeholder="Search room, guest, or dish..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 w-full rounded-lg border border-border-warm bg-surface px-3 text-xs sm:w-64"
+          />
+        </div>
+
+        {loading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        ) : visibleOrders.length === 0 ? (
+          <EmptyState
+            icon={<IconUtensils className="h-5 w-5" />}
+            title="Kitchen queue is clear"
+            description="New guest room-service orders appear automatically over real-time sync."
+          />
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {visibleOrders.map((order) => (
+              <Card key={order.id} className="flex flex-col justify-between p-5">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="font-semibold">
-                        Room {order.room_number}
-                      </span>{" "}
-                      · {order.guest_name} ·{" "}
-                      <span className="font-medium uppercase">
-                        {order.status}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-base font-semibold text-ink">
+                          Room {order.room_number}
+                        </span>
+                        <Badge variant={orderStatusBadge(order.status)}>
+                          {order.status}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        Guest: {order.guest_name}
+                      </p>
                     </div>
-                    <span className="font-medium">
+                    <span className="text-sm font-semibold text-ink">
                       ₹{(order.total_paise / 100).toFixed(0)}
                     </span>
                   </div>
-                  <p className="mt-1 text-slate-600">
-                    {order.items
-                      .map((i) => `${i.quantity}× ${i.menu_item_name}`)
-                      .join(", ")}
-                  </p>
-                  {canTransition && NEXT_ACTIONS[order.status].length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {NEXT_ACTIONS[order.status].map((action) => (
-                        <button
-                          key={action.target}
-                          type="button"
-                          onClick={() =>
-                            handleTransition(order.id, action.target)
-                          }
-                          className={`rounded px-3 py-1 text-xs font-medium ${
-                            action.target === "cancelled"
-                              ? "border border-red-300 text-red-700 hover:bg-red-50"
-                              : "bg-slate-900 text-white hover:bg-slate-800"
-                          }`}
-                        >
-                          {action.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </main>
+
+                  <ul className="mt-3 space-y-1 rounded-lg bg-ivory/70 p-3 text-sm text-ink">
+                    {order.items.map((item) => (
+                      <li key={item.id}>
+                        <strong>{item.quantity}×</strong> {item.menu_item_name}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {canTransition && NEXT_ACTIONS[order.status].length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-border-warm pt-3">
+                    {NEXT_ACTIONS[order.status].map((action) => (
+                      <Button
+                        key={action.target}
+                        type="button"
+                        size="sm"
+                        variant={
+                          action.target === "cancelled"
+                            ? "secondary"
+                            : "primary"
+                        }
+                        onClick={() => handleTransition(order.id, action.target)}
+                        className={
+                          action.target === "cancelled"
+                            ? "text-red-700 hover:bg-red-50"
+                            : undefined
+                        }
+                      >
+                        {action.label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </AuthenticatedShell>
   );
 }

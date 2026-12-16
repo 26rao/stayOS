@@ -11,7 +11,14 @@ from app.db.base import (
     UUIDPrimaryKeyMixin,
 )
 
-STAFF_ROLES = ("owner", "reception", "kitchen", "housekeeping", "maintenance")
+STAFF_ROLES = (
+    "owner",
+    "manager",
+    "reception",
+    "kitchen",
+    "housekeeping",
+    "maintenance",
+)
 
 
 class Membership(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
@@ -20,7 +27,7 @@ class Membership(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
         UniqueConstraint("hotel_id", "auth_user_id", name="uq_memberships_hotel_user"),
         UniqueConstraint("id", "hotel_id", name="uq_memberships_id_hotel"),
         CheckConstraint(
-            "role IN ('owner', 'reception', 'kitchen', 'housekeeping', 'maintenance')",
+            "role IN ('owner', 'manager', 'reception', 'kitchen', 'housekeeping', 'maintenance')",
             name="role_valid",
         ),
     )

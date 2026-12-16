@@ -1,21 +1,18 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
+import { IconAlertTriangle, IconBell } from "@/components/ui/icons";
 import {
-  ApiError,
-  apiFetch,
-  clearStoredToken,
-  getStoredToken,
-} from "@/lib/api";
-
-interface Hotel {
-  id: string;
-  name: string;
-  role: string;
-}
+  Badge,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  Skeleton,
+} from "@/components/ui/primitives";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface NotificationItem {
   id: string;
@@ -36,191 +33,175 @@ interface FailedEvent {
 }
 
 export default function OwnerAutomationPage() {
-  const router = useRouter();
-  const [hotels, setHotels] = useState<Hotel[]>([]);
-  const [selectedHotelId, setSelectedHotelId] = useState("");
+  const { activeMembership, activeRole } = useAuth();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [failedEvents, setFailedEvents] = useState<FailedEvent[]>([]);
+  const [channelFilter, setChannelFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedHotel = hotels.find((h) => h.id === selectedHotelId) ?? null;
+  const hotelId = activeMembership?.hotel_id ?? "";
 
-  const loadData = useCallback(async (hotelId: string, role: string) => {
-    const notifRes = await apiFetch<{ items: NotificationItem[] }>(
-      `/api/v1/hotels/${hotelId}/notifications?limit=50`,
-    );
-    setNotifications(notifRes.items);
-
-    if (role === "owner") {
-      const failedRes = await apiFetch<{ items: FailedEvent[] }>(
-        `/api/v1/hotels/${hotelId}/automation/failed-events?limit=50`,
-      );
-      setFailedEvents(failedRes.items);
-    } else {
-      setFailedEvents([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
-
-    let cancelled = false;
-    async function init() {
+  const loadData = useCallback(
+    async (targetHotelId: string, role: string | null, channel: string) => {
+      if (!targetHotelId) return;
       setLoading(true);
       setError(null);
       try {
-        const res = await apiFetch<{ items: Hotel[] }>("/api/v1/hotels?limit=50");
-        if (cancelled) return;
-        setHotels(res.items);
-        if (res.items.length > 0) {
-          const first = res.items[0];
-          setSelectedHotelId(first.id);
-          await loadData(first.id, first.role);
+        const qs = new URLSearchParams({ limit: "50" });
+        if (channel) qs.set("channel", channel);
+        const notifRes = await apiFetch<{ items: NotificationItem[] }>(
+          `/api/v1/hotels/${targetHotelId}/notifications?${qs.toString()}`,
+        );
+        setNotifications(notifRes.items);
+
+        if (role === "owner") {
+          const failedRes = await apiFetch<{ items: FailedEvent[] }>(
+            `/api/v1/hotels/${targetHotelId}/automation/failed-events?limit=50`,
+          );
+          setFailedEvents(failedRes.items);
+        } else {
+          setFailedEvents([]);
         }
       } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          clearStoredToken();
-          router.replace("/login");
-          return;
-        }
         setError(
           err instanceof Error ? err.message : "Failed to load automation logs",
         );
       } finally {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       }
-    }
-    init();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadData, router]);
+    },
+    [],
+  );
 
-  async function handleHotelChange(hotelId: string) {
-    const h = hotels.find((item) => item.id === hotelId);
-    setSelectedHotelId(hotelId);
-    setLoading(true);
-    setError(null);
-    try {
-      await loadData(hotelId, h?.role ?? "");
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load automation logs",
-      );
-    } finally {
+  useEffect(() => {
+    if (!hotelId) {
       setLoading(false);
+      return;
     }
-  }
+    void loadData(hotelId, activeRole, channelFilter);
+  }, [activeRole, channelFilter, hotelId, loadData]);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 px-6 py-10">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-medium uppercase tracking-wider text-slate-500"
-          >
-            StayOS
-          </Link>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Automation &amp; Notifications
-          </h1>
-        </div>
-        <Link
-          href="/owner/rooms"
-          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Rooms
-        </Link>
-      </header>
+    <AuthenticatedShell
+      title="Automation & Alerts"
+      subtitle="Outbox notifications, scheduled arrival/escalation alerts, and dead-letter monitoring."
+      allowedRoles={["owner", "manager", "reception"]}
+    >
+      <div className="space-y-6">
+        {error && (
+          <ErrorBanner
+            message={error}
+            onRetry={() => void loadData(hotelId, activeRole, channelFilter)}
+          />
+        )}
 
-      {error && (
-        <p
-          role="alert"
-          className="rounded-md bg-red-50 px-4 py-2.5 text-sm text-red-700"
-        >
-          {error}
-        </p>
-      )}
-
-      {loading ? (
-        <p className="text-sm text-slate-500">Loading automation history...</p>
-      ) : hotels.length === 0 ? (
-        <p className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-          No active hotel memberships found.
-        </p>
-      ) : (
-        <>
-          <select
-            aria-label="Property"
-            value={selectedHotelId}
-            onChange={(e) => handleHotelChange(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
-          >
-            {hotels.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name} ({h.role})
-              </option>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            {[
+              { value: "", label: "All channels" },
+              { value: "in_app", label: "In-App" },
+              { value: "email", label: "Email" },
+            ].map((tab) => (
+              <button
+                key={tab.label}
+                type="button"
+                onClick={() => setChannelFilter(tab.value)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  channelFilter === tab.value
+                    ? "bg-forest text-white"
+                    : "border border-border-warm bg-surface text-ink-muted hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
             ))}
-          </select>
+          </div>
+          <Badge variant="neutral">{notifications.length} notification(s)</Badge>
+        </div>
 
-          <section className="rounded-lg border border-slate-200 bg-white p-5">
-            <h2 className="text-base font-semibold">Recent Notifications</h2>
-            {notifications.length === 0 ? (
-              <p className="mt-2 text-sm text-slate-500">
-                No notifications recorded yet.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-slate-200 text-sm">
-                {notifications.map((n) => (
-                  <li key={n.id} className="flex justify-between gap-4 py-2.5">
-                    <div>
-                      <p className="font-medium">{n.subject}</p>
-                      <p className="text-xs text-slate-500">
-                        {n.channel} · {n.template} · {n.recipient_ref}
-                      </p>
-                    </div>
-                    <span className="text-xs font-medium uppercase">
-                      {n.status}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-
-          {selectedHotel?.role === "owner" && (
-            <section className="rounded-lg border border-slate-200 bg-white p-5">
-              <h2 className="text-base font-semibold">
-                Failed Outbox Events (Dead Letter)
-              </h2>
-              {failedEvents.length === 0 ? (
-                <p className="mt-2 text-sm text-slate-500">
-                  No failed automation events.
-                </p>
+        {loading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-48 w-full" />
+            <Skeleton className="h-32 w-full" />
+          </div>
+        ) : (
+          <>
+            <Card className="p-6">
+              <div className="flex items-center gap-2">
+                <IconBell className="h-4 w-4 text-forest" />
+                <h2 className="text-base font-semibold text-ink">
+                  Dispatched Notifications
+                </h2>
+              </div>
+              {notifications.length === 0 ? (
+                <div className="mt-4">
+                  <EmptyState
+                    title="No notifications recorded yet"
+                    description="Arrival reminders, task escalations, and low-stock alerts appear here once dispatched."
+                  />
+                </div>
               ) : (
-                <ul className="mt-3 divide-y divide-slate-200 text-sm">
-                  {failedEvents.map((ev) => (
-                    <li key={ev.id} className="py-2.5">
-                      <p className="font-medium">
-                        {ev.event_type} ({ev.attempts} attempts)
-                      </p>
-                      <p className="text-xs text-red-700">
-                        {ev.last_error ?? "Unknown error"}
-                      </p>
+                <ul className="mt-4 divide-y divide-border-warm text-sm">
+                  {notifications.map((n) => (
+                    <li
+                      key={n.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    >
+                      <div>
+                        <p className="font-medium text-ink">{n.subject}</p>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {n.channel} · {n.template} · {n.recipient_ref} ·{" "}
+                          {new Date(n.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                      <Badge
+                        variant={
+                          n.status === "sent" ? "success" : "warning"
+                        }
+                      >
+                        {n.status}
+                      </Badge>
                     </li>
                   ))}
                 </ul>
               )}
-            </section>
-          )}
-        </>
-      )}
-    </main>
+            </Card>
+
+            {activeRole === "owner" && (
+              <Card className="p-6">
+                <div className="flex items-center gap-2">
+                  <IconAlertTriangle className="h-4 w-4 text-amber-700" />
+                  <h2 className="text-base font-semibold text-ink">
+                    Failed Outbox Events (Owner Dead-Letter Queue)
+                  </h2>
+                </div>
+                {failedEvents.length === 0 ? (
+                  <p className="mt-3 text-sm text-ink-muted">
+                    No failed automation outbox events.
+                  </p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-border-warm text-sm">
+                    {failedEvents.map((ev) => (
+                      <li key={ev.id} className="py-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-ink">
+                            {ev.event_type}
+                          </span>
+                          <Badge variant="danger">{ev.attempts} attempts</Badge>
+                        </div>
+                        <p className="mt-1 text-xs text-red-700">
+                          {ev.last_error ?? "Unknown error"}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            )}
+          </>
+        )}
+      </div>
+    </AuthenticatedShell>
   );
 }

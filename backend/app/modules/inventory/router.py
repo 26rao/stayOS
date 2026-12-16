@@ -32,7 +32,9 @@ def get_hotel_inventory(
     low_stock_only: bool = Query(default=False),
     limit: int = Query(default=100, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "kitchen"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "kitchen"))
+    ),
     db: Session = Depends(get_db),
 ) -> InventoryListResponse:
     return list_inventory_items(
@@ -113,7 +115,9 @@ def get_hotel_inventory_movements(
     item_id: uuid.UUID,
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "kitchen"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "kitchen"))
+    ),
     db: Session = Depends(get_db),
 ) -> InventoryMovementListResponse:
     return list_inventory_movements(

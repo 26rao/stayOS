@@ -86,7 +86,7 @@ def patch_hotel_room(
     room_id: uuid.UUID,
     payload: RoomUpdate,
     ctx: HotelContext = Depends(
-        require_hotel_membership(("owner", "reception", "housekeeping"))
+        require_hotel_membership(("owner", "manager", "reception", "housekeeping"))
     ),
     db: Session = Depends(get_db),
 ) -> RoomOut:

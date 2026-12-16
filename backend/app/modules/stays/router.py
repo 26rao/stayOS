@@ -43,7 +43,9 @@ router = APIRouter(tags=["stays"])
 )
 def post_check_in(
     reservation_id: uuid.UUID,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> StayOut:
     return check_in_reservation(
@@ -61,7 +63,9 @@ def post_check_in(
 def post_issue_guest_session(
     stay_id: uuid.UUID,
     payload: GuestCredentialIssueRequest | None = None,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> GuestCredentialIssueOut:
     settings = get_settings()
@@ -81,7 +85,9 @@ def post_issue_guest_session(
 )
 def get_room_qr(
     room_id: uuid.UUID,
-    ctx: HotelContext = Depends(require_hotel_membership(("owner", "reception"))),
+    ctx: HotelContext = Depends(
+        require_hotel_membership(("owner", "manager", "reception"))
+    ),
     db: Session = Depends(get_db),
 ) -> RoomQrOut:
     settings = get_settings()
