@@ -6,17 +6,20 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
 import {
   ApiError,
+  STAFF_SESSION_EXPIRED,
   clearStoredToken,
   fetchMe,
   getStoredActiveHotelId,
   getStoredToken,
   setStoredActiveHotelId,
+  setStoredToken,
   signInWithSupabasePassword,
   type MeResponse,
   type MembershipSummary,
@@ -255,6 +258,7 @@ interface AuthContextValue {
   refreshSession: () => Promise<MeResponse | null>;
   signIn: (email: string, password: string) => Promise<{
     me: MeResponse;
+    role: StaffRole;
     landingPath: string;
   }>;
   signOut: () => void;
@@ -279,8 +283,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<MeResponse | null>(null);
   const [activeHotelId, setActiveHotelIdState] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sessionGeneration = useRef(0);
+
+  const markExpired = useCallback(() => {
+    sessionGeneration.current++;
+    clearStoredToken();
+    setUser(null);
+    setActiveHotelIdState(null);
+    setError("Your session expired. Please sign in again.");
+    setStatus("expired");
+  }, []);
 
   const refreshSession = useCallback(async (): Promise<MeResponse | null> => {
+    const generation = ++sessionGeneration.current;
     const token = getStoredToken();
     if (!token) {
       setUser(null);
@@ -293,6 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const me = await fetchMe();
+      if (generation !== sessionGeneration.current) return null;
       setUser(me);
       const chosen = resolveMembership(me.memberships, getStoredActiveHotelId());
       if (chosen) {
@@ -304,12 +320,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStatus("authenticated");
       return me;
     } catch (err) {
+      if (generation !== sessionGeneration.current) return null;
       if (err instanceof ApiError && err.status === 401) {
-        clearStoredToken();
-        setUser(null);
-        setActiveHotelIdState(null);
-        setError("Your session expired. Please sign in again.");
-        setStatus("expired");
+        markExpired();
         return null;
       }
       setError(
@@ -320,11 +333,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStatus("error");
       return null;
     }
-  }, []);
+  }, [markExpired]);
 
   useEffect(() => {
+    window.addEventListener(STAFF_SESSION_EXPIRED, markExpired);
     void refreshSession();
-  }, [refreshSession]);
+    return () => window.removeEventListener(STAFF_SESSION_EXPIRED, markExpired);
+  }, [markExpired, refreshSession]);
 
   const setActiveHotelId = useCallback(
     (hotelId: string) => {
@@ -341,9 +356,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (
       email: string,
       password: string,
-    ): Promise<{ me: MeResponse; landingPath: string }> => {
-      await signInWithSupabasePassword(email, password);
-      const me = await fetchMe();
+    ): Promise<{ me: MeResponse; role: StaffRole; landingPath: string }> => {
+      const generation = ++sessionGeneration.current;
+      const token = await signInWithSupabasePassword(email, password);
+      const me = await fetchMe(token);
+      if (generation !== sessionGeneration.current) throw new Error("Sign-in was interrupted. Please try again.");
       if (me.memberships.length === 0) {
         clearStoredToken();
         setUser(null);
@@ -363,17 +380,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearStoredToken();
         throw new Error(`Unsupported hotel role '${chosen.role}'.`);
       }
+      setStoredToken(token);
       setUser(me);
       setActiveHotelIdState(chosen.hotel_id);
       setStoredActiveHotelId(chosen.hotel_id);
       setError(null);
       setStatus("authenticated");
-      return { me, landingPath: getDefaultRouteForRole(role) };
+      return { me, role, landingPath: getDefaultRouteForRole(role) };
     },
     [],
   );
 
   const signOut = useCallback(() => {
+    sessionGeneration.current++;
     clearStoredToken();
     setUser(null);
     setActiveHotelIdState(null);

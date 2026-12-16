@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
-import { IconCalendar } from "@/components/ui/icons";
+import { IconCalendar, IconChevronLeft, IconChevronRight } from "@/components/ui/icons";
 import {
   Badge,
   Button,
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/primitives";
 import { apiFetch, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { hotelDate, shiftDate } from "@/lib/hotelDate";
+import { useMinuteClock } from "@/lib/useMinuteClock";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface Reservation {
@@ -47,6 +49,8 @@ interface RoomQr {
   svg: string;
 }
 
+const CALENDAR_DAY = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
 function reservationBadge(
   status: Reservation["status"],
 ): "gold" | "success" | "neutral" | "danger" {
@@ -65,6 +69,9 @@ function reservationBadge(
 export default function StaffReservationsPage() {
   const { activeMembership, activeRole } = useAuth();
   const hotelId = activeMembership?.hotel_id ?? "";
+  const hotelSlug = activeMembership?.hotel_slug;
+  const now = useMinuteClock();
+  const today = hotelDate(activeMembership?.hotel_timezone, new Date(now));
 
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
@@ -74,6 +81,15 @@ export default function StaffReservationsPage() {
   const [issuedCredential, setIssuedCredential] =
     useState<IssuedCredential | null>(null);
   const [roomQr, setRoomQr] = useState<RoomQr | null>(null);
+  const [calendarOffset, setCalendarOffset] = useState(0);
+  const [calendar, setCalendar] = useState<{ key: string; items?: Reservation[] } | null>(null);
+  const [selectedDay, setSelectedDay] = useState("");
+  const [availability, setAvailability] = useState<{ day: string; count?: number; error?: string } | null>(null);
+  const availabilityDay = selectedDay || today;
+  const weekStart = shiftDate(today, calendarOffset);
+  const weekEnd = shiftDate(weekStart, 7);
+  const calendarKey = `${hotelId}:${weekStart}:${statusFilter}`;
+  const calendarReservations = calendar?.key === calendarKey ? calendar.items : undefined;
 
   const canOperateFrontDesk =
     activeRole !== null &&
@@ -86,6 +102,10 @@ export default function StaffReservationsPage() {
       try {
         const qs = new URLSearchParams({ limit: "100" });
         if (status) qs.set("status", status);
+        if (selectedDay) {
+          qs.set("from_date", shiftDate(selectedDay, -1));
+          qs.set("to_date", shiftDate(selectedDay, 1));
+        }
         const res = await apiFetch<{ items: Reservation[] }>(
           `/api/v1/hotels/${targetHotelId}/reservations?${qs.toString()}`,
         );
@@ -98,7 +118,7 @@ export default function StaffReservationsPage() {
         setLoading(false);
       }
     },
-    [],
+    [selectedDay],
   );
 
   useEffect(() => {
@@ -116,11 +136,52 @@ export default function StaffReservationsPage() {
     }
   }, [hotelId, loadReservations, statusFilter]);
 
+  const loadCalendar = useCallback(async (signal?: AbortSignal) => {
+    if (!hotelId) return;
+    const query = new URLSearchParams({ from_date: shiftDate(weekStart, -1), to_date: weekEnd, limit: "100" });
+    if (statusFilter) query.set("status", statusFilter);
+    try {
+      const result = await apiFetch<{ items: Reservation[] }>(`/api/v1/hotels/${hotelId}/reservations?${query}`, { signal });
+      if (!signal?.aborted) setCalendar({ key: calendarKey, items: result.items });
+    } catch (err) {
+      if (!signal?.aborted) {
+        setCalendar({ key: calendarKey });
+        setError(err instanceof Error ? err.message : "Could not load the reservation calendar.");
+      }
+    }
+  }, [calendarKey, hotelId, statusFilter, weekEnd, weekStart]);
+
+  const loadAvailability = useCallback(async (signal?: AbortSignal) => {
+    if (!hotelSlug || availabilityDay < today) return;
+    const query = new URLSearchParams({ arrival: availabilityDay, departure: shiftDate(availabilityDay, 1), guests: "1" });
+    try {
+      const result = await apiFetch<{ available_rooms: unknown[] }>(
+        `/api/v1/public/${encodeURIComponent(hotelSlug)}/availability?${query}`,
+        { signal },
+      );
+      if (!signal?.aborted) setAvailability({ day: availabilityDay, count: result.available_rooms.length });
+    } catch (err) {
+      if (!signal?.aborted) setAvailability({ day: availabilityDay, error: err instanceof Error ? err.message : "Room availability is unavailable." });
+    }
+  }, [availabilityDay, hotelSlug, today]);
+
+  useEffect(() => {
+    const request = new AbortController();
+    void loadCalendar(request.signal);
+    return () => request.abort();
+  }, [loadCalendar]);
+
+  useEffect(() => {
+    const request = new AbortController();
+    void loadAvailability(request.signal);
+    return () => request.abort();
+  }, [loadAvailability]);
+
   const realtimeStatus = useRealtimeSync({
     path: hotelId ? `/api/v1/ws/hotels/${hotelId}` : null,
     token: getStoredToken(),
     enabled: Boolean(hotelId),
-    onSync: syncReservations,
+    onSync: async () => { await Promise.all([syncReservations(), loadCalendar(), loadAvailability()]); },
   });
 
   async function handleCancel(reservationId: string) {
@@ -200,6 +261,7 @@ export default function StaffReservationsPage() {
   );
 
   const visibleReservations = reservations.filter((r) => {
+    if (selectedDay && (r.arrival_date > selectedDay || r.departure_date < selectedDay)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -208,6 +270,7 @@ export default function StaffReservationsPage() {
       r.room_number.toLowerCase().includes(q)
     );
   });
+  const days = Array.from({ length: 7 }, (_, index) => shiftDate(weekStart, index));
 
   return (
     <AuthenticatedShell
@@ -314,6 +377,37 @@ export default function StaffReservationsPage() {
           </Card>
         </section>
 
+        <Card className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">Reservation calendar</h2>
+              <p className="mt-1 text-xs text-ink-muted">Arrivals and departures for the current status filter</p>
+            </div>
+            <div className="flex gap-1">
+              <Button type="button" size="sm" variant="secondary" aria-label="Previous seven days" onClick={() => setCalendarOffset((value) => value - 7)}><IconChevronLeft /></Button>
+              <Button type="button" size="sm" variant="secondary" onClick={() => { setCalendarOffset(0); setSelectedDay(""); }}>Today</Button>
+              <Button type="button" size="sm" variant="secondary" aria-label="Next seven days" onClick={() => setCalendarOffset((value) => value + 7)}><IconChevronRight /></Button>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7" role="group" aria-label="Select a reservation date">
+            {days.map((day) => {
+              const inCount = calendarReservations?.filter((reservation) => reservation.arrival_date === day && reservation.status !== "cancelled").length;
+              const outCount = calendarReservations?.filter((reservation) => reservation.departure_date === day && reservation.status !== "cancelled").length;
+              return <button key={day} type="button" aria-pressed={selectedDay === day} onClick={() => setSelectedDay(selectedDay === day ? "" : day)}
+                className="rounded-control border border-border-warm px-2 py-2 text-left hover:border-forest/45 aria-pressed:border-forest aria-pressed:bg-forest-soft"
+              >
+                <span className="block text-xs font-semibold">{CALENDAR_DAY.format(new Date(day))}</span>
+                <span className="mt-1 block text-xs text-ink-muted">{inCount === undefined ? "—" : `${inCount} in · ${outCount} out`}</span>
+              </button>;
+            })}
+          </div>
+          {availabilityDay >= today ? <div className="mt-3 text-sm">
+            {availability?.day !== availabilityDay ? <p role="status" className="text-ink-muted">Checking room availability…</p> : availability.error ? (
+              <ErrorBanner message={availability.error} onRetry={() => void loadAvailability()} />
+            ) : <p role="status"><strong>{availability.count}</strong> rooms available for an overnight stay on <time dateTime={availabilityDay}>{CALENDAR_DAY.format(new Date(availabilityDay))}</time></p>}
+          </div> : null}
+        </Card>
+
         {/* Status Tabs & Search */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
@@ -327,6 +421,7 @@ export default function StaffReservationsPage() {
               <button
                 key={tab.label}
                 type="button"
+                aria-pressed={statusFilter === tab.value}
                 onClick={() => {
                   setStatusFilter(tab.value);
                   setIssuedCredential(null);
@@ -345,6 +440,7 @@ export default function StaffReservationsPage() {
 
           <input
             type="search"
+            aria-label="Find a reservation"
             placeholder="Search guest, ref, or room..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}

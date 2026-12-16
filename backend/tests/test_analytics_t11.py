@@ -144,6 +144,7 @@ def _setup_t11_fixture(SessionLocal):
             status="checked_in",
             nightly_rate_snapshot=300000,
             booking_reference="ANA-101",
+            created_at=datetime(2026, 11, 9, 19, tzinfo=timezone.utc),
         )
         res2 = Reservation(
             hotel_id=hotel_a.id,
@@ -155,6 +156,7 @@ def _setup_t11_fixture(SessionLocal):
             status="confirmed",
             nightly_rate_snapshot=400000,
             booking_reference="ANA-102",
+            created_at=datetime(2026, 11, 11, 19, tzinfo=timezone.utc),
         )
         res3 = Reservation(
             hotel_id=hotel_a.id,
@@ -166,6 +168,7 @@ def _setup_t11_fixture(SessionLocal):
             status="cancelled",
             nightly_rate_snapshot=400000,
             booking_reference="ANA-CXL",
+            created_at=datetime(2026, 11, 9, 22, tzinfo=timezone.utc),
         )
         session.add_all([res1, res2, res3])
         session.flush()
@@ -651,6 +654,14 @@ def test_post_checkout_feedback_token_lifecycle_and_owner_analytics_kpis(
         assert kpi["average_rating"] == 5.0
         assert kpi["low_stock_count"] == 1
         assert kpi["low_stock_items"][0]["name"] == "Bath Soap"
+        assert kpi["booking_trend"] == [
+            {"date": "2026-11-10", "bookings": 2, "cancelled": 1},
+            {"date": "2026-11-12", "bookings": 1, "cancelled": 0},
+        ]
+        assert kpi["department_performance"] == [
+            {"department": "housekeeping", "tasks": 1, "completed": 1, "avg_response_seconds": 120.0},
+            {"department": "maintenance", "tasks": 1, "completed": 0, "avg_response_seconds": 240.0},
+        ]
 
         # 6. Zero-denominator & validation checks:
         # Empty booking window -> sold_room_nights=0 => adr_paise is None
@@ -660,6 +671,8 @@ def test_post_checkout_feedback_token_lifecycle_and_owner_analytics_kpis(
         )
         assert empty_kpi.status_code == 200
         assert empty_kpi.json()["occupied_room_nights"] == 0
+        assert empty_kpi.json()["booking_trend"] == []
+        assert empty_kpi.json()["department_performance"] == []
         assert empty_kpi.json()["adr_paise"] is None
         assert empty_kpi.json()["occupancy_rate"] == 0.0
         assert empty_kpi.json()["revpar_paise"] == 0.0

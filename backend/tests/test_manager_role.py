@@ -207,6 +207,7 @@ def test_manager_role_permission_matrix_and_tenant_isolation(
                 "hotel_id": hotel_a_id,
                 "hotel_name": "Banyan Manager Test",
                 "hotel_slug": "banyan-mgr",
+                "hotel_timezone": "Asia/Kolkata",
                 "role": "manager",
             }
         ]

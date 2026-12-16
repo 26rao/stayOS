@@ -153,8 +153,13 @@ function friendlyAssistantStatus(status?: string): {
 }
 
 function friendlyToolLabel(tool: string, status: string): string | null {
-  if (status === "rejected" || status === "failed") {
-    return "Request could not be completed";
+  if (status === "pending_confirmation" && tool === "prepare_food_order") {
+    return "Prepared room service order";
+  }
+  if (status !== "executed" && status !== "replayed") {
+    return ["rejected", "failed", "unauthorized", "invalid_argument"].includes(status)
+      ? "Request could not be completed"
+      : null;
   }
   switch (tool) {
     case "search_policy":
@@ -202,6 +207,22 @@ const CONCIERGE_SUGGESTIONS = [
   "What is on the room service menu?",
 ];
 
+const GUEST_NAV = [
+  { href: "#overview", label: "Stay", icon: IconBed },
+  { href: "#dining", label: "Dining", icon: IconUtensils },
+  { href: "#status", label: "Activity", icon: IconClipboardList },
+  { href: "#guide", label: "Guide", icon: IconBookOpen },
+  { href: "#concierge", label: "Concierge", icon: IconSparkles },
+];
+
+const GUIDE_QUESTIONS = ["When is breakfast?", "How do I connect to Wi-Fi?", "When is checkout?"];
+const STAY_DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const GUEST_AMOUNT = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0 });
+
+function serviceStatus(status: string) {
+  return status.replaceAll("_", " ");
+}
+
 export default function GuestHomePage() {
   const router = useRouter();
   const [guest, setGuest] = useState<GuestMe | null>(null);
@@ -227,6 +248,15 @@ export default function GuestHomePage() {
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serviceNotice, setServiceNotice] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState("#overview");
+  const [policyError, setPolicyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncSection = () => setActiveSection(window.location.hash || "#overview");
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    return () => window.removeEventListener("hashchange", syncSection);
+  }, []);
 
   const loadOrders = useCallback(async () => {
     const res = await guestFetch<{ items: OrderOut[] }>(
@@ -405,7 +435,7 @@ export default function GuestHomePage() {
           citations,
         },
       ]);
-      await syncGuestSnapshot();
+      void syncGuestSnapshot().catch(() => setError("Your activity couldn't refresh. Retry to see the latest orders and requests."));
     } catch (err) {
       const errMsg =
         err instanceof Error ? err.message : "Concierge request failed";
@@ -422,22 +452,42 @@ export default function GuestHomePage() {
     }
   }
 
+  async function askGuide(question: string) {
+    const query = question.trim();
+    if (!query || askingPolicy) return;
+    setPolicyQuestion(query);
+    setPolicyError(null);
+    setAskingPolicy(true);
+    setPolicyAnswer(null);
+    try {
+      const answer = await guestFetch<KnowledgeQueryOut>("/api/v1/guest/knowledge/query", {
+        method: "POST",
+        body: JSON.stringify({ query, top_k: 5 }),
+      });
+      setPolicyAnswer(answer);
+    } catch (err) {
+      setPolicyError(err instanceof Error ? err.message : "Could not search the hotel guide");
+    } finally {
+      setAskingPolicy(false);
+    }
+  }
+
   function handleSignOut() {
     clearGuestToken();
     router.push("/guest/access");
   }
 
   return (
-    <div className="min-h-screen bg-ivory pb-24 text-ink md:pb-12">
+    <div className="min-h-screen bg-ivory pb-[calc(5.5rem+env(safe-area-inset-bottom))] text-ink md:pb-12">
       {/* Top Stay Bar */}
-      <header className="sticky top-0 z-30 border-b border-border-warm bg-surface/95 backdrop-blur-xs">
+      <header className="sticky top-0 z-30 border-b border-border-warm bg-surface">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="min-w-0">
             <Link
               href="/"
-              className="text-[11px] font-semibold uppercase tracking-wider text-gold"
+              className="text-[11px] font-semibold uppercase tracking-wider text-gold-ink"
             >
-              StayOS Guest Portal
+              StayOS · Guest access
             </Link>
             <h1 className="truncate text-lg font-semibold tracking-tight text-ink sm:text-xl">
               {guest ? guest.hotel_name : "Your Stay"}
@@ -451,6 +501,8 @@ export default function GuestHomePage() {
               type="button"
               variant="secondary"
               size="sm"
+              aria-label="Lock session"
+              className="min-h-11 min-w-11"
               onClick={handleSignOut}
             >
               <IconLogOut className="h-3.5 w-3.5" />
@@ -488,21 +540,28 @@ export default function GuestHomePage() {
             {/* Welcome Card */}
             <section
               id="overview"
-              className="rounded-2xl bg-forest p-6 text-white shadow-xs"
+              className="scroll-mt-24 rounded-panel bg-forest p-5 text-white sm:p-8"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <Badge variant="gold">Checked In</Badge>
-                  <h2 className="mt-3 text-xl font-semibold sm:text-2xl">
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-gold">Your stay</p>
+                  <h2 className="mt-3 text-balance font-editorial text-3xl tracking-tight sm:text-4xl">
                     Welcome, {guest.guest_name} · Room {guest.room_number}
                   </h2>
-                  <p className="mt-1 text-sm text-white/80">
-                    Booking Ref{" "}
-                    <span className="font-mono text-white">
-                      {guest.booking_reference}
-                    </span>{" "}
-                    · {guest.arrival_date} → {guest.departure_date}
-                  </p>
+                  <dl className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+                    <div>
+                      <dt className="text-xs text-white/70">Check-in</dt>
+                      <dd className="mt-1">{STAY_DATE.format(new Date(guest.arrival_date))}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-white/70">Checkout</dt>
+                      <dd className="mt-1">{STAY_DATE.format(new Date(guest.departure_date))}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-white/70">Booking reference</dt>
+                      <dd className="mt-1 font-mono">{guest.booking_reference}</dd>
+                    </div>
+                  </dl>
                 </div>
                 {invoice && (
                   <a
@@ -511,49 +570,49 @@ export default function GuestHomePage() {
                   >
                     <span className="block text-white/75">Current Balance</span>
                     <span className="mt-0.5 block text-base font-semibold text-gold">
-                      ₹{(invoice.balance_due_paise / 100).toFixed(0)}
+                      {GUEST_AMOUNT.format(invoice.balance_due_paise / 100)}
                     </span>
                   </a>
                 )}
               </div>
 
-              {/* Quick Service Cards */}
-              <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <a
-                  href="#concierge"
-                  className="rounded-xl bg-white/10 p-3 text-xs font-medium text-white hover:bg-white/15"
-                >
-                  <IconSparkles className="mb-1.5 h-4 w-4 text-gold" />
-                  AI Concierge
-                </a>
-                <a
-                  href="#dining"
-                  className="rounded-xl bg-white/10 p-3 text-xs font-medium text-white hover:bg-white/15"
-                >
-                  <IconUtensils className="mb-1.5 h-4 w-4 text-gold" />
-                  In-Room Dining
-                </a>
-                <a
-                  href="#requests"
-                  onClick={() => setReqCategory("towels")}
-                  className="rounded-xl bg-white/10 p-3 text-xs font-medium text-white hover:bg-white/15"
-                >
-                  <IconBed className="mb-1.5 h-4 w-4 text-gold" />
-                  Housekeeping
-                </a>
-                <a
-                  href="#requests"
-                  onClick={() => setReqCategory("hvac")}
-                  className="rounded-xl bg-white/10 p-3 text-xs font-medium text-white hover:bg-white/15"
-                >
-                  <IconClipboardList className="mb-1.5 h-4 w-4 text-gold" />
-                  Maintenance
-                </a>
-              </div>
             </section>
 
+            <nav aria-label="Stay shortcuts" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <a
+                href="#concierge"
+                className="rounded-panel border border-border-warm bg-white p-4 text-sm font-medium text-ink hover:border-forest/45"
+              >
+                <IconSparkles className="mb-2 size-5 text-forest" />
+                AI Concierge
+              </a>
+              <a
+                href="#dining"
+                className="rounded-panel border border-border-warm bg-white p-4 text-sm font-medium text-ink hover:border-forest/45"
+              >
+                <IconUtensils className="mb-2 size-5 text-forest" />
+                In-Room Dining
+              </a>
+              <a
+                href="#requests"
+                onClick={() => setReqCategory("towels")}
+                className="rounded-panel border border-border-warm bg-white p-4 text-sm font-medium text-ink hover:border-forest/45"
+              >
+                <IconBed className="mb-2 size-5 text-forest" />
+                Housekeeping
+              </a>
+              <a
+                href="#requests"
+                onClick={() => setReqCategory("hvac")}
+                className="rounded-panel border border-border-warm bg-white p-4 text-sm font-medium text-ink hover:border-forest/45"
+              >
+                <IconClipboardList className="mb-2 size-5 text-forest" />
+                Maintenance
+              </a>
+            </nav>
+
             {/* AI Stay Concierge */}
-            <Card id="concierge" className="p-5 sm:p-6">
+            <Card id="concierge" className="scroll-mt-24 p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -581,7 +640,7 @@ export default function GuestHomePage() {
                     type="button"
                     disabled={assistantBusy}
                     onClick={() => void sendConciergeMessage(suggestion)}
-                    className="rounded-full border border-border-warm bg-ivory px-3 py-1.5 text-xs font-medium text-ink-muted transition-colors hover:border-forest/40 hover:text-ink cursor-pointer"
+                    className="min-h-10 cursor-pointer rounded-full border border-border-warm bg-ivory px-3 py-2 text-xs font-medium text-ink-muted hover:border-forest/40 hover:text-ink"
                   >
                     {suggestion}
                   </button>
@@ -590,7 +649,7 @@ export default function GuestHomePage() {
 
               {/* Conversation Thread */}
               {assistantTurns.length > 0 && (
-                <div className="mt-4 space-y-3 rounded-xl border border-border-warm bg-ivory/60 p-4">
+                <div role="log" aria-label="Concierge conversation" className="mt-4 space-y-3 rounded-panel border border-border-warm bg-ivory/60 p-3 sm:p-4">
                   {assistantTurns.map((turn, idx) => {
                     const badgeMeta = friendlyAssistantStatus(turn.status);
                     return (
@@ -620,7 +679,8 @@ export default function GuestHomePage() {
                             </div>
                           )}
 
-                          <p className="whitespace-pre-line leading-relaxed">
+                          <p className="whitespace-pre-line break-words leading-relaxed">
+                            <span className="sr-only">{turn.role === "user" ? "You: " : "Concierge: "}</span>
                             {turn.text}
                           </p>
 
@@ -652,7 +712,7 @@ export default function GuestHomePage() {
                                     <p className="mt-0.5 text-xs text-ink-muted">
                                       {act.summary}
                                       {typeof act.total_paise === "number"
-                                        ? ` · Total ₹${(act.total_paise / 100).toFixed(0)}`
+                                        ? ` · Total ${GUEST_AMOUNT.format(act.total_paise / 100)}`
                                         : ""}
                                     </p>
                                     <Button
@@ -660,7 +720,7 @@ export default function GuestHomePage() {
                                       size="sm"
                                       variant="primary"
                                       disabled={assistantBusy}
-                                      className="mt-2"
+                                      className="mt-2 min-h-11 whitespace-normal text-left"
                                       onClick={() =>
                                         void sendConciergeMessage(
                                           `Confirm ${act.action_id}`,
@@ -695,6 +755,7 @@ export default function GuestHomePage() {
               >
                 <input
                   type="text"
+                  aria-label="Message the AI concierge"
                   placeholder="e.g. What time is breakfast and please send extra towels"
                   value={assistantInput}
                   onChange={(e) => setAssistantInput(e.target.value)}
@@ -707,7 +768,7 @@ export default function GuestHomePage() {
             </Card>
 
             {/* Dining & Room Service */}
-            <Card id="dining" className="p-5 sm:p-6">
+            <Card id="dining" className="scroll-mt-24 p-5 sm:p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-base font-semibold text-ink">
@@ -796,7 +857,7 @@ export default function GuestHomePage() {
             </Card>
 
             {/* Housekeeping & Maintenance */}
-            <Card id="requests" className="p-5 sm:p-6">
+            <Card id="requests" className="scroll-mt-24 p-5 sm:p-6">
               <h2 className="text-base font-semibold text-ink">
                 Housekeeping &amp; Maintenance
               </h2>
@@ -872,7 +933,7 @@ export default function GuestHomePage() {
             </Card>
 
             {/* Request & Order Status */}
-            <div id="status" className="grid gap-6 md:grid-cols-2">
+            <div id="status" className="grid scroll-mt-24 gap-6 md:grid-cols-2">
               <Card className="p-5 sm:p-6">
                 <h2 className="text-base font-semibold text-ink">
                   Request Status
@@ -890,13 +951,16 @@ export default function GuestHomePage() {
                       >
                         <div>
                           <p className="font-medium capitalize text-ink">
-                            {r.category}
+                            {serviceStatus(r.category)}
                           </p>
                           <p className="text-xs text-ink-muted">
                             {r.description}
                           </p>
+                          <time dateTime={r.created_at} className="mt-1 block text-xs text-ink-muted">
+                            {STAY_DATE.format(new Date(r.created_at))}
+                          </time>
                         </div>
-                        <Badge variant="forest">{r.status}</Badge>
+                        <Badge variant="forest" className="shrink-0 capitalize">{serviceStatus(r.status)}</Badge>
                       </li>
                     ))}
                   </ul>
@@ -917,9 +981,9 @@ export default function GuestHomePage() {
                         className="rounded-xl border border-border-warm bg-ivory/60 p-3 text-sm"
                       >
                         <div className="flex items-center justify-between font-medium">
-                          <Badge variant="gold">{order.status}</Badge>
+                          <Badge variant="gold" className="capitalize">{serviceStatus(order.status)}</Badge>
                           <span className="font-semibold text-ink">
-                            ₹{(order.total_paise / 100).toFixed(0)}
+                            {GUEST_AMOUNT.format(order.total_paise / 100)}
                           </span>
                         </div>
                         <p className="mt-1.5 text-xs text-ink-muted">
@@ -937,7 +1001,7 @@ export default function GuestHomePage() {
             {/* Stay Invoice & Hotel Guide */}
             <div className="grid gap-6 md:grid-cols-2">
               {invoice && (
-                <Card id="invoice" className="p-5 sm:p-6">
+                <Card id="invoice" className="scroll-mt-24 p-5 sm:p-6">
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-semibold text-ink">
                       Stay Invoice
@@ -949,72 +1013,61 @@ export default function GuestHomePage() {
                       <li key={line.id} className="flex justify-between py-2">
                         <span className="text-ink-muted">{line.description}</span>
                         <span className="font-medium text-ink">
-                          ₹{(line.amount_paise / 100).toFixed(0)}
+                          {GUEST_AMOUNT.format(line.amount_paise / 100)}
                         </span>
                       </li>
                     ))}
                   </ul>
                   <div className="mt-3 flex justify-between border-t border-border-warm pt-3 text-sm font-semibold text-ink">
                     <span>
-                      Paid ₹{(invoice.paid_paise / 100).toFixed(0)}
+                      Paid {GUEST_AMOUNT.format(invoice.paid_paise / 100)}
                     </span>
                     <span>
-                      Balance ₹{(invoice.balance_due_paise / 100).toFixed(0)}
+                      Balance {GUEST_AMOUNT.format(invoice.balance_due_paise / 100)}
                     </span>
                   </div>
                 </Card>
               )}
 
-              <Card className="p-5 sm:p-6">
+              <Card id="guide" className="scroll-mt-24 p-5 sm:p-6">
                 <div className="flex items-center gap-2">
                   <IconBookOpen className="h-4 w-4 text-forest" />
                   <h2 className="text-base font-semibold text-ink">
                     Hotel Guide &amp; Policies
                   </h2>
                 </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {GUIDE_QUESTIONS.map((question) => (
+                    <button key={question} type="button" disabled={askingPolicy}
+                      className="min-h-10 rounded-full border border-border-warm bg-ivory px-3 py-2 text-xs font-medium hover:border-forest/40"
+                      onClick={() => void askGuide(question)}
+                    >
+                      {question}
+                    </button>
+                  ))}
+                </div>
+                {policyError && <ErrorBanner message={policyError} className="mt-3" />}
                 <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!policyQuestion.trim()) return;
-                    setError(null);
-                    setAskingPolicy(true);
-                    try {
-                      const res = await guestFetch<KnowledgeQueryOut>(
-                        "/api/v1/guest/knowledge/query",
-                        {
-                          method: "POST",
-                          body: JSON.stringify({
-                            query: policyQuestion.trim(),
-                            top_k: 5,
-                          }),
-                        },
-                      );
-                      setPolicyAnswer(res);
-                    } catch (err) {
-                      setError(
-                        err instanceof Error
-                          ? err.message
-                          : "Could not query hotel documents",
-                      );
-                    } finally {
-                      setAskingPolicy(false);
-                    }
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void askGuide(policyQuestion);
                   }}
                   className="mt-3 flex gap-2"
                 >
                   <input
                     type="text"
-                    placeholder="Ask about Wi-Fi, breakfast, checkout..."
+                    aria-label="Search the hotel guide"
+                    placeholder="Ask about hotel policies"
                     value={policyQuestion}
                     onChange={(e) => setPolicyQuestion(e.target.value)}
-                    className="h-10 flex-1 rounded-lg border border-border-warm bg-surface px-3 text-sm"
+                    className="h-10 min-w-0 flex-1 rounded-control border border-border-warm bg-surface px-3 text-sm"
                   />
                   <Button type="submit" disabled={askingPolicy}>
-                    {askingPolicy ? "..." : "Ask"}
+                    {askingPolicy ? "Searching…" : "Ask"}
                   </Button>
                 </form>
                 {policyAnswer && (
-                  <div className="mt-3 space-y-2 rounded-xl border border-border-warm bg-ivory/70 p-3 text-sm">
+                  <div role="status" className="mt-3 space-y-2 rounded-panel border border-border-warm bg-ivory/70 p-3 text-sm">
                     <p className="text-ink">{policyAnswer.answer}</p>
                     {policyAnswer.citations.length > 0 && (
                       <ul className="space-y-1 border-t border-border-warm pt-2 text-xs text-ink-muted">
@@ -1033,28 +1086,17 @@ export default function GuestHomePage() {
         ) : null}
       </main>
 
-      {/* Mobile Bottom Navigation */}
       {guest && (
-        <nav
-          aria-label="Guest mobile navigation"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-border-warm bg-surface/95 px-2 py-2 backdrop-blur-xs md:hidden"
-        >
-          <div className="grid grid-cols-5 gap-1 text-center text-[11px] font-medium text-ink-muted">
-            <a href="#overview" className="rounded-lg py-1.5 hover:bg-ivory hover:text-forest">
-              Stay
-            </a>
-            <a href="#concierge" className="rounded-lg py-1.5 hover:bg-ivory hover:text-forest">
-              Concierge
-            </a>
-            <a href="#dining" className="rounded-lg py-1.5 hover:bg-ivory hover:text-forest">
-              Dining
-            </a>
-            <a href="#requests" className="rounded-lg py-1.5 hover:bg-ivory hover:text-forest">
-              Requests
-            </a>
-            <a href="#invoice" className="rounded-lg py-1.5 hover:bg-ivory hover:text-forest">
-              Invoice
-            </a>
+        <nav aria-label="Guest mobile navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-border-warm bg-surface px-2 pb-[env(safe-area-inset-bottom)] md:hidden">
+          <div className="grid grid-cols-5 gap-1 text-center">
+            {GUEST_NAV.map(({ href, label, icon: Icon }) => (
+              <a key={href} href={href} aria-current={activeSection === href ? "location" : undefined}
+                className="my-1 flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-control px-0.5 text-[11px] font-medium text-ink-muted hover:bg-ivory aria-[current=location]:bg-forest-soft aria-[current=location]:text-forest"
+              >
+                <Icon className="size-5" />
+                {label}
+              </a>
+            ))}
           </div>
         </nav>
       )}

@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 test("core StayOS user journey and generic login error hardening", async ({
   page,
 }) => {
+  const captureScreens = process.env.STAYOS_CAPTURE_SCREENSHOTS === "1";
+  if (captureScreens) await page.emulateMedia({ reducedMotion: "reduce" });
   // 1. Public hospitality landing page (no internal operational route buttons)
   await page.goto("/");
   await expect(
@@ -14,6 +16,11 @@ test("core StayOS user journey and generic login error hardening", async ({
   ).toBeVisible();
   await expect(page.getByRole("link", { name: "Kitchen Queue" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Owner Analytics" })).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /StayOS owner dashboard/ })).toBeAttached();
+  if (captureScreens) {
+    await page.getByRole("img", { name: /banyan tree shading/ }).evaluate((image: HTMLImageElement) => image.decode());
+    await page.screenshot({ path: "../docs/screenshots/landing-desktop.png" });
+  }
 
   // 2. Public booking search -> confirm reservation -> booking assistant
   await page.route("**/api/v1/public/banyan-courtyard-demo/availability**", async (route) => {
@@ -163,27 +170,59 @@ test("core StayOS user journey and generic login error hardening", async ({
       }),
     });
   });
+  let confirmedDining = false;
   await page.route("**/api/v1/guest/assistant/messages", async (route) => {
+    const payload = route.request().postDataJSON();
+    const dining = payload.message === "Order one masala chai";
+    if (payload.confirm_action_id) {
+      expect(payload.confirm_action_id).toBe("pw-confirm-chai");
+      confirmedDining = true;
+    }
+    const pendingActions = dining ? [{
+      action_id: "pw-confirm-chai", tool: "confirm_food_order", summary: "1 Masala Chai", total_paise: 12500, currency: "INR",
+    }] : [];
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
         run_id: "00000000-0000-0000-0000-000000000601",
         conversation_id: "00000000-0000-0000-0000-000000000602",
-        status: "completed",
-        reply: "Breakfast is served from 7:30 AM to 10:30 AM.",
+        status: dining ? "awaiting_confirmation" : payload.confirm_action_id ? "rejected" : "completed",
+        reply: dining ? "Review your chai order." : payload.confirm_action_id ? "The order was declined." : "Breakfast is served from 7:30 AM to 10:30 AM.",
         clarifying_questions: [],
-        pending_actions: [],
+        pending_actions: pendingActions,
+        tool_results: payload.confirm_action_id ? [{
+          action_id: "pw-confirm-chai", tool: "confirm_food_order", status: "unauthorized", summary: {},
+        }] : [],
         tool_calls_used: 1,
       }),
     });
   });
 
+  await page.route("**/api/v1/guest/knowledge/query", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ query: "How do I connect to Wi-Fi?" });
+    await route.fulfill({ json: {
+      answer: "Select the BanyanGuest network.",
+      abstained: false,
+      citations: [{ chunk_id: "fixture-guide", title: "Dining and Amenities Guide", page: 2 }],
+    } });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/guest/access?hotel=banyan-courtyard-demo&room=203");
   await page.getByLabel("Stay credential").fill("DEMO-CODE-203");
   await page.getByRole("button", { name: "Unlock guest portal" }).click();
   await expect(page).toHaveURL(/\/guest$/);
   await expect(page.getByText("Welcome, Asha Demo · Room 203")).toBeVisible();
+  if (captureScreens) await page.screenshot({ path: "../docs/screenshots/guest-portal-mobile.png" });
+  const guestNav = page.getByRole("navigation", { name: "Guest mobile navigation" });
+  const guide = guestNav.getByRole("link", { name: "Guide" });
+  await guide.click();
+  await expect(guide).toHaveAttribute("aria-current", "location");
+  await page.getByRole("button", { name: "How do I connect to Wi-Fi?" }).click();
+  await expect(page.getByText("Select the BanyanGuest network.")).toBeVisible();
+  await expect(page.getByText("Source: Dining and Amenities Guide (p.2)")).toBeVisible();
+  await guestNav.getByRole("link", { name: "Concierge" }).click();
   await page
     .getByPlaceholder("e.g. What time is breakfast and please send extra towels")
     .fill("What time is breakfast?");
@@ -191,6 +230,15 @@ test("core StayOS user journey and generic login error hardening", async ({
   await expect(
     page.getByText("Breakfast is served from 7:30 AM to 10:30 AM."),
   ).toBeVisible();
+  await page.getByLabel("Message the AI concierge").fill("Order one masala chai");
+  await page.getByRole("button", { name: "Send" }).click();
+  const confirmDining = page.getByRole("button", { name: "Confirm: 1 Masala Chai" });
+  await expect(confirmDining).toBeEnabled();
+  expect(confirmedDining).toBe(false);
+  await confirmDining.click();
+  await expect(page.getByText("The order was declined.")).toBeVisible();
+  await expect(page.getByText("Room service order confirmed")).toHaveCount(0);
+  expect(confirmedDining).toBe(true);
 
   // 4. Generic login error verification (must hide raw auth provider enumeration detail)
   await page.route("**/auth/v1/token**", async (route) => {

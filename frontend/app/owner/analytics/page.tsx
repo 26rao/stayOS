@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
+import { BookingTrend, type BookingPoint } from "@/components/ui/BookingTrend";
 import {
   IconAlertTriangle,
   IconBarChart,
@@ -55,6 +56,8 @@ interface AnalyticsData {
   average_rating: number | null;
   low_stock_count: number;
   low_stock_items: LowStockItem[];
+  booking_trend?: BookingPoint[];
+  department_performance?: { department: string; tasks: number; completed: number; avg_response_seconds: number | null }[];
 }
 
 interface FeedbackItem {
@@ -524,6 +527,24 @@ export default function OwnerAnalyticsPage() {
                     </div>
                   </div>
                 </div>
+              </Card>
+            </section>
+
+            <section className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
+              <BookingTrend points={metrics.booking_trend} days={metrics.window_nights} />
+              <Card className="min-w-0 p-5 sm:p-6">
+                <h2 className="font-semibold text-ink">Department performance</h2>
+                <p className="mt-1 text-xs text-ink-muted">Tasks created during the selected period</p>
+                {metrics.department_performance?.length ? (
+                  <ul className="mt-4 divide-y divide-border-warm">
+                    {metrics.department_performance.map((department) => (
+                      <li key={department.department} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                        <span className="font-medium capitalize">{department.department}</span>
+                        <span className="text-ink-muted">{department.completed}/{department.tasks} complete · {formatSeconds(department.avg_response_seconds)} response</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="mt-5 text-sm text-ink-muted">{metrics.department_performance ? "No department tasks in this period." : "Department metrics are unavailable from this server."}</p>}
               </Card>
             </section>
 

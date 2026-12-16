@@ -12,7 +12,7 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   secondary:
     "border border-border-warm bg-surface text-ink hover:bg-ivory disabled:opacity-50",
   accent:
-    "bg-gold text-white hover:opacity-95 shadow-xs disabled:opacity-50",
+    "bg-gold text-ink hover:bg-[#C4AA76] shadow-xs disabled:opacity-50",
   ghost:
     "text-ink-muted hover:bg-ivory hover:text-ink disabled:opacity-50",
   danger:
@@ -36,7 +36,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors cursor-pointer disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center gap-2 rounded-control font-medium motion-safe:transition-colors cursor-pointer disabled:cursor-not-allowed",
         BUTTON_VARIANTS[variant],
         BUTTON_SIZES[size],
         className,
@@ -51,7 +51,7 @@ type BadgeVariant = "neutral" | "forest" | "gold" | "success" | "warning" | "dan
 const BADGE_VARIANTS: Record<BadgeVariant, string> = {
   neutral: "bg-ivory text-ink-muted border-border-warm",
   forest: "bg-forest-soft text-forest border-forest/15",
-  gold: "bg-gold-soft text-[#7C6333] border-gold/30",
+  gold: "bg-gold-soft text-gold-ink border-gold/30",
   success: "bg-emerald-50 text-emerald-800 border-emerald-200",
   warning: "bg-amber-50 text-amber-800 border-amber-200",
   danger: "bg-red-50 text-red-700 border-red-200",
@@ -86,7 +86,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-xl border border-border-warm bg-surface shadow-[0_1px_2px_rgba(16,44,41,0.04)]",
+        "rounded-panel border border-border-warm bg-surface shadow-panel",
         className,
       )}
       {...props}
@@ -98,7 +98,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={cn("animate-pulse rounded-lg bg-[#EAE8DF]", className)}
+      className={cn("motion-safe:animate-pulse rounded-control bg-border-warm", className)}
     />
   );
 }
@@ -141,7 +141,7 @@ export function ErrorBanner({
     <div
       role="alert"
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800",
+        "flex flex-wrap items-center justify-between gap-3 rounded-panel border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800",
         className,
       )}
     >

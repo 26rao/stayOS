@@ -85,6 +85,19 @@ class LowStockItemSummary(BaseModel):
     reorder_threshold: Decimal
 
 
+class BookingTrendPoint(BaseModel):
+    date: date
+    bookings: int
+    cancelled: int
+
+
+class DepartmentPerformance(BaseModel):
+    department: str
+    tasks: int
+    completed: int
+    avg_response_seconds: float | None
+
+
 class OwnerAnalyticsOut(BaseModel):
     hotel_id: uuid.UUID
     currency: str
@@ -112,3 +125,5 @@ class OwnerAnalyticsOut(BaseModel):
     average_rating: float | None = None
     low_stock_count: int
     low_stock_items: list[LowStockItemSummary]
+    booking_trend: list[BookingTrendPoint]
+    department_performance: list[DepartmentPerformance]

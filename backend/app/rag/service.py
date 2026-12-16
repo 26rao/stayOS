@@ -58,6 +58,7 @@ def ingest_knowledge_document(
     content_type: str | None,
     raw_bytes: bytes,
     settings: Settings,
+    commit: bool = True,
 ) -> KnowledgeDocumentOut:
     parsed = parse_uploaded_document(
         filename=filename,
@@ -151,7 +152,8 @@ def ingest_knowledge_document(
             "embedding_model_version": provider.model_version,
         },
     )
-    session.commit()
+    if commit:
+        session.commit()
     session.refresh(doc)
     return KnowledgeDocumentOut(
         id=doc.id,

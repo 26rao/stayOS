@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, literal, select
+from sqlalchemy import Date, case, cast, func, literal, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,8 @@ from app.modules.analytics.models import AuditLog, Feedback, FeedbackToken
 from app.modules.analytics.schemas import (
     AuditLogListResponse,
     AuditLogOut,
+    BookingTrendPoint,
+    DepartmentPerformance,
     FeedbackLinkOut,
     FeedbackListResponse,
     FeedbackOut,
@@ -487,6 +489,29 @@ def get_owner_analytics(
         or 0
     )
 
+    booking_day = cast(func.timezone(hotel.timezone, Reservation.created_at), Date)
+    booking_trend = session.execute(
+        select(
+            booking_day.label("day"),
+            func.count(Reservation.id).label("bookings"),
+            func.count(Reservation.id).filter(Reservation.status == "cancelled").label("cancelled"),
+        )
+        .where(
+            Reservation.hotel_id == hotel_id,
+            Reservation.created_at >= start_utc,
+            Reservation.created_at < end_excl_utc,
+        )
+        .group_by(booking_day)
+        .order_by(booking_day)
+    ).all()
+
+    task_response_time = func.extract("epoch", StaffTask.accepted_at - StaffTask.created_at)
+    tasks_in_window = (
+        StaffTask.hotel_id == hotel_id,
+        StaffTask.created_at >= start_utc,
+        StaffTask.created_at < end_excl_utc,
+    )
+
     task_agg = session.execute(
         select(
             func.count(StaffTask.id).label("total_tasks"),
@@ -494,17 +519,7 @@ def get_owner_analytics(
                 func.sum(case((StaffTask.status == "completed", 1), else_=0)),
                 0,
             ).label("completed_tasks"),
-            func.avg(
-                case(
-                    (
-                        StaffTask.accepted_at.is_not(None),
-                        func.extract(
-                            "epoch", StaffTask.accepted_at - StaffTask.created_at
-                        ),
-                    ),
-                    else_=None,
-                )
-            ).label("avg_response_seconds"),
+            func.avg(task_response_time).label("avg_response_seconds"),
             func.avg(
                 case(
                     (
@@ -516,12 +531,20 @@ def get_owner_analytics(
                     else_=None,
                 )
             ).label("avg_completion_seconds"),
-        ).where(
-            StaffTask.hotel_id == hotel_id,
-            StaffTask.created_at >= start_utc,
-            StaffTask.created_at < end_excl_utc,
-        )
+        ).where(*tasks_in_window)
     ).one()
+
+    department_rows = session.execute(
+        select(
+            StaffTask.department,
+            func.count(StaffTask.id).label("tasks"),
+            func.count(StaffTask.id).filter(StaffTask.status == "completed").label("completed"),
+            func.avg(task_response_time).label("avg_response_seconds"),
+        )
+        .where(*tasks_in_window)
+        .group_by(StaffTask.department)
+        .order_by(StaffTask.department)
+    ).all()
 
     fb_agg = session.execute(
         select(
@@ -581,6 +604,20 @@ def get_owner_analytics(
             else None
         ),
         low_stock_count=len(low_stock_rows),
+        booking_trend=[BookingTrendPoint(date=row.day, bookings=row.bookings, cancelled=row.cancelled) for row in booking_trend],
+        department_performance=[
+            DepartmentPerformance(
+                department=row.department,
+                tasks=row.tasks,
+                completed=row.completed,
+                avg_response_seconds=(
+                    round(float(row.avg_response_seconds), 2)
+                    if row.avg_response_seconds is not None
+                    else None
+                ),
+            )
+            for row in department_rows
+        ],
         low_stock_items=[
             LowStockItemSummary(
                 id=item.id,

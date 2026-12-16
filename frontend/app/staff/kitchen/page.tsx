@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/primitives";
 import { apiFetch, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useMinuteClock } from "@/lib/useMinuteClock";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface OrderItem {
@@ -35,7 +36,15 @@ interface Order {
     | "cancelled";
   total_paise: number;
   items: OrderItem[];
+  created_at: string;
 }
+
+const LANES: { label: string; statuses: Order["status"][] }[] = [
+  { label: "Incoming", statuses: ["placed"] },
+  { label: "In preparation", statuses: ["accepted", "preparing"] },
+  { label: "Ready for delivery", statuses: ["ready"] },
+  { label: "Delivered & cancelled", statuses: ["delivered", "cancelled"] },
+];
 
 const NEXT_ACTIONS: Record<
   Order["status"],
@@ -76,6 +85,7 @@ function orderStatusBadge(
 export default function KitchenQueuePage() {
   const { activeMembership, activeRole } = useAuth();
   const hotelId = activeMembership?.hotel_id ?? "";
+  const now = useMinuteClock();
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
@@ -87,14 +97,12 @@ export default function KitchenQueuePage() {
     activeRole !== null &&
     ["owner", "manager", "reception", "kitchen"].includes(activeRole);
 
-  const loadOrders = useCallback(async (targetHotelId: string, status: string) => {
+  const loadOrders = useCallback(async (targetHotelId: string) => {
     if (!targetHotelId) return;
     setError(null);
     try {
-      const qs = new URLSearchParams({ limit: "100" });
-      if (status) qs.set("status", status);
       const res = await apiFetch<{ items: Order[] }>(
-        `/api/v1/hotels/${targetHotelId}/orders?${qs.toString()}`,
+        `/api/v1/hotels/${targetHotelId}/orders?limit=100`,
       );
       setOrders(res.items);
     } catch (err) {
@@ -110,14 +118,14 @@ export default function KitchenQueuePage() {
       return;
     }
     setLoading(true);
-    void loadOrders(hotelId, statusFilter);
-  }, [hotelId, loadOrders, statusFilter]);
+    void loadOrders(hotelId);
+  }, [hotelId, loadOrders]);
 
   const syncKitchen = useCallback(async () => {
     if (hotelId) {
-      await loadOrders(hotelId, statusFilter);
+      await loadOrders(hotelId);
     }
-  }, [hotelId, loadOrders, statusFilter]);
+  }, [hotelId, loadOrders]);
 
   const realtimeStatus = useRealtimeSync({
     path: hotelId ? `/api/v1/ws/hotels/${hotelId}` : null,
@@ -155,6 +163,7 @@ export default function KitchenQueuePage() {
   );
 
   const visibleOrders = orders.filter((o) => {
+    if (statusFilter && o.status !== statusFilter) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -181,7 +190,7 @@ export default function KitchenQueuePage() {
         {error && (
           <ErrorBanner
             message={error}
-            onRetry={() => void loadOrders(hotelId, statusFilter)}
+            onRetry={() => void loadOrders(hotelId)}
           />
         )}
 
@@ -220,6 +229,7 @@ export default function KitchenQueuePage() {
                 key={tab.label}
                 type="button"
                 onClick={() => setStatusFilter(tab.value)}
+                aria-pressed={statusFilter === tab.value}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
                   statusFilter === tab.value
                     ? "bg-forest text-white"
@@ -252,64 +262,55 @@ export default function KitchenQueuePage() {
             description="New guest room-service orders appear automatically over real-time sync."
           />
         ) : (
-          <div className="grid gap-3 md:grid-cols-2">
-            {visibleOrders.map((order) => (
-              <Card key={order.id} className="flex flex-col justify-between p-5">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-base font-semibold text-ink">
-                          Room {order.room_number}
-                        </span>
-                        <Badge variant={orderStatusBadge(order.status)}>
-                          {order.status}
-                        </Badge>
-                      </div>
-                      <p className="mt-0.5 text-xs text-ink-muted">
-                        Guest: {order.guest_name}
-                      </p>
-                    </div>
-                    <span className="text-sm font-semibold text-ink">
-                      ₹{(order.total_paise / 100).toFixed(0)}
-                    </span>
-                  </div>
-
-                  <ul className="mt-3 space-y-1 rounded-lg bg-ivory/70 p-3 text-sm text-ink">
-                    {order.items.map((item) => (
-                      <li key={item.id}>
-                        <strong>{item.quantity}×</strong> {item.menu_item_name}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {canTransition && NEXT_ACTIONS[order.status].length > 0 && (
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-border-warm pt-3">
-                    {NEXT_ACTIONS[order.status].map((action) => (
-                      <Button
-                        key={action.target}
-                        type="button"
-                        size="sm"
-                        variant={
-                          action.target === "cancelled"
-                            ? "secondary"
-                            : "primary"
-                        }
-                        onClick={() => handleTransition(order.id, action.target)}
-                        className={
-                          action.target === "cancelled"
-                            ? "text-red-700 hover:bg-red-50"
-                            : undefined
-                        }
-                      >
-                        {action.label}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </Card>
-            ))}
+          <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {LANES.filter((lane) => !statusFilter || lane.statuses.some((status) => status === statusFilter)).map((lane) => {
+              const history = lane.statuses.includes("delivered");
+              const direction = history ? -1 : 1;
+              const tickets = visibleOrders.filter((order) => lane.statuses.includes(order.status));
+              tickets.sort((a, b) => direction * (Date.parse(a.created_at) - Date.parse(b.created_at)));
+              return (
+                <section key={lane.label} aria-label={lane.label} className="min-w-0 space-y-2 border-t-2 border-forest/35 bg-forest-soft p-2.5">
+                  <h2 className="flex justify-between gap-2 px-1 text-sm font-semibold text-forest">{lane.label}<span className="tabular-nums">{tickets.length}</span></h2>
+                  {tickets.length === 0 && <p className="px-1 pb-1 text-xs text-ink-muted">No matching tickets.</p>}
+                  {tickets.map((order) => {
+                    const minutes = Math.floor((now - Date.parse(order.created_at)) / 60_000);
+                    const age = Number.isFinite(minutes) ? Math.max(0, minutes) : null;
+                    return (
+                      <Card key={order.id} className="p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="font-semibold">Room {order.room_number}</p>
+                            <Badge variant={orderStatusBadge(order.status)}>{order.status}</Badge>
+                            <p className="mt-1 text-xs text-ink-muted">{order.guest_name}</p>
+                          </div>
+                          {!history && age !== null && (
+                            <Badge className="shrink-0 tabular-nums" variant={age >= 30 ? "warning" : "neutral"}>{age < 1 ? "<1 min" : `${age} min`}</Badge>
+                          )}
+                        </div>
+                        <ul className="mt-3 space-y-1 rounded-control bg-ivory p-2.5 text-sm">
+                          {order.items.map((item) => (
+                            <li key={item.id}><strong>{item.quantity}×</strong> {item.menu_item_name}</li>
+                          ))}
+                        </ul>
+                        {canTransition && NEXT_ACTIONS[order.status].length > 0 && (
+                          <div className="mt-3 flex flex-wrap gap-2 border-t border-border-warm pt-3">
+                            {NEXT_ACTIONS[order.status].map((action) => (
+                              <Button key={action.target} type="button" size="sm"
+                                variant={action.target === "cancelled" ? "secondary" : "primary"}
+                                onClick={() => handleTransition(order.id, action.target)}
+                                className={action.target === "cancelled" ? "text-red-700 hover:bg-red-50" : undefined}
+                              >
+                                {action.label}
+                              </Button>
+                            ))}
+                          </div>
+                        )}
+                      </Card>
+                    );
+                  })}
+                </section>
+              );
+            })}
           </div>
         )}
       </div>

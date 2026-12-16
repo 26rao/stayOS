@@ -8,6 +8,7 @@ export interface MembershipSummary {
   hotel_id: string;
   hotel_name: string;
   hotel_slug: string;
+  hotel_timezone?: string;
   role: string;
 }
 
@@ -34,6 +35,7 @@ const TOKEN_STORAGE_KEY = "stayos_access_token";
 const ACTIVE_HOTEL_STORAGE_KEY = "stayos_active_hotel_id";
 const GUEST_TOKEN_STORAGE_KEY = "stayos_guest_token";
 const GUEST_CSRF_STORAGE_KEY = "stayos_csrf_token";
+export const STAFF_SESSION_EXPIRED = "stayos:staff-session-expired";
 
 export function getApiBaseUrl(): string {
   return (
@@ -196,7 +198,6 @@ export async function signInWithSupabasePassword(
     }
     throw new Error("Invalid email or password.");
   }
-  setStoredToken(body.access_token);
   return body.access_token as string;
 }
 
@@ -204,8 +205,8 @@ export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const token = getStoredToken();
   const headers = new Headers(init.headers);
+  const token = headers.has("Authorization") ? null : getStoredToken();
   if (
     init.body &&
     !(init.body instanceof FormData) &&
@@ -223,6 +224,13 @@ export async function apiFetch<T>(
   });
 
   if (!res.ok) {
+    if (
+      res.status === 401 && token && token === getStoredToken() &&
+      (path === "/api/v1/me" || path.startsWith("/api/v1/hotels/"))
+    ) {
+      clearStoredToken();
+      window.dispatchEvent(new Event(STAFF_SESSION_EXPIRED));
+    }
     const body = (await res.json().catch(() => ({
       code: "http_error",
       message: res.statusText || "Request failed",
@@ -233,6 +241,8 @@ export async function apiFetch<T>(
   return (await res.json()) as T;
 }
 
-export async function fetchMe(): Promise<MeResponse> {
-  return apiFetch<MeResponse>("/api/v1/me");
+export async function fetchMe(candidateToken?: string): Promise<MeResponse> {
+  return apiFetch<MeResponse>("/api/v1/me", candidateToken ? {
+    headers: { Authorization: `Bearer ${candidateToken}` },
+  } : undefined);
 }

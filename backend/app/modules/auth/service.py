@@ -29,6 +29,7 @@ def get_user_memberships(
             hotel_id=hotel.id,
             hotel_name=hotel.name,
             hotel_slug=hotel.slug,
+            hotel_timezone=hotel.timezone,
             role=membership.role,
         )
         for membership, hotel in rows

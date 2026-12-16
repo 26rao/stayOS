@@ -155,7 +155,7 @@ cd backend
 .\.venv\Scripts\python.exe scripts/qstash_schedules.py --list
 ```
 
-Schedules registered (`4` schedules, `149` calls/day total):
+Expected schedule configuration (`4` schedules, `149` calls/day total):
 
 | Schedule ID | Cron (UTC) | Endpoint | Purpose |
 | --- | --- | --- | --- |
@@ -163,6 +163,8 @@ Schedules registered (`4` schedules, `149` calls/day total):
 | `stayos-overdue-tasks` | `*/15 * * * *` | `/api/v1/internal/qstash/overdue-tasks` | Overdue task escalation notifications |
 | `stayos-low-stock` | `0 */6 * * *` | `/api/v1/internal/qstash/low-stock` | Inventory low-stock alert notifications |
 | `stayos-arrival-reminders` | `0 8 * * *` | `/api/v1/internal/qstash/arrival-reminders` | Pre-arrival reminders (`dedupe_key` protected) |
+
+The 2026-12-16 read-only check returned `200` for both the schedule list and delivery logs. The configured QStash account had no schedules targeting `https://stayos-api-p5sf.onrender.com/api/v1/internal/qstash/`. Verify the approved demo account and Render environment before registering schedules. Registration starts automation against the destination, so obtain approval first.
 
 ### Optional local Celery mode (development only)
 

@@ -5,8 +5,7 @@
 
 **Intelligent hospitality. Automated operations.**
 
-An agentic AI platform for hotel management, intelligent workflow
-automation, and real-time guest experiences.
+Direct booking, guest services and day-to-day operations for independent hotels.
 
 [![CI](https://github.com/26rao/stayOS/actions/workflows/ci.yml/badge.svg)](https://github.com/26rao/stayOS/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12+-3776AB?logo=python&logoColor=white)
@@ -15,6 +14,8 @@ automation, and real-time guest experiences.
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-Agentic_AI-1C3C3C)
 
+[Live demo](https://stay-os-eight.vercel.app/) ·
+[API readiness](https://stayos-api-p5sf.onrender.com/health/ready) ·
 [Features](#features) ·
 [Architecture](#architecture) ·
 [Quick Start](#quick-start) ·
@@ -25,7 +26,9 @@ automation, and real-time guest experiences.
 
 ## Product Preview
 
-Captured from Playwright verification across desktop (`1280×800`), tablet (`768×1024`), and mobile (`390×844`) viewports using mocked API responses:
+These screenshots show the running app on desktop, tablet and mobile with synthetic API fixtures. The Banyan Courtyard is fictional and its property imagery is illustrative.
+
+![StayOS public landing page on desktop](docs/screenshots/landing-desktop.png)
 
 | Public Landing (Mobile) | Public Booking (Mobile) |
 | :---: | :---: |
@@ -35,18 +38,13 @@ Captured from Playwright verification across desktop (`1280×800`), tablet (`768
 | :---: | :---: |
 | ![StayOS manager operations hub on tablet](docs/screenshots/manager-hub-tablet.png) | ![StayOS owner executive overview on desktop](docs/screenshots/owner-overview-desktop.png) |
 
+![StayOS checked-in guest portal on mobile](docs/screenshots/guest-portal-mobile.png)
+
 ## Overview
 
-StayOS unifies hotel reservations, guest services, staff operations,
-billing, and business intelligence into a single multi-tenant platform.
+Guests can book directly, open a secure stay portal at check-in and request services. Front desk, kitchen, housekeeping and maintenance use role-scoped queues. Managers coordinate the shift, and owners can review revenue, room nights and response times.
 
-Built for independent hotels, it combines agentic AI, hybrid RAG,
-and event-driven automation to reduce manual work while preserving
-transactional integrity and operational control.
-
-> **Project status:** Role-based UX redesign, backend API, and live
-> demo deployment (`https://stay-os-eight.vercel.app` / `https://stayos-api-p5sf.onrender.com`)
-> are verified; commercial pilot hardening remains ongoing.
+The hosted Vercel and Render demo serves the released `main` build. The premium product screenshots and seed runbook describe the feature-branch build. [Demo setup and approval checklist](docs/premium-demo.md)
 
 ## Features
 
@@ -63,27 +61,9 @@ transactional integrity and operational control.
 
 ## Architecture
 
-A modular monolith with asynchronous workers, transactional
-business services, and an isolated AI execution layer.
+Vercel serves Next.js and Render runs FastAPI. Supabase provides staff authentication and PostgreSQL with pgvector. Upstash QStash sends signed scheduled jobs to Render. Redis delivers committed event notifications to authorized WebSocket clients. LangGraph uses Groq inference and FastEmbed-backed hybrid retrieval.
 
-```mermaid
-flowchart LR
-    UI["Next.js Portals"] --> API["FastAPI"]
-    API --> Core["Domain Services"]
-    API --> Agent["LangGraph"]
-
-    Agent --> RAG["Hybrid RAG"]
-    Agent -->|Validated Tools| Core
-    Agent -.-> LLM["LLM Provider"]
-
-    Core --> DB[("PostgreSQL")]
-    RAG --> DB
-
-    DB -->|Outbox| Worker["Celery / QStash"]
-    Worker --> Redis[("Redis")]
-    Redis --> WS["WebSockets"]
-    WS --> UI
-```
+![StayOS hosted architecture with Vercel, Render, Supabase, Redis, QStash and Groq](docs/assets/architecture.svg)
 
 ### Engineering Highlights
 
@@ -128,8 +108,9 @@ Deterministic business services enforce all transactional rules.
 
 | Metric | Recorded Result |
 | :--- | ---: |
-| Backend automated tests | 48 passed |
-| Application routes built | 16 |
+| Backend release baseline before the premium redesign | 48 passed |
+| Premium browser tests with synthetic fixtures | 10 passed |
+| Premium production routes built | 16 |
 | Synthetic AI evaluation scenarios | 56 |
 | Hybrid RAG Recall@5 | 100% |
 | RAG groundedness | 97.06% |
@@ -249,8 +230,9 @@ npm run build
 npx playwright test
 ```
 
-- **Mocked browser verification:** `npx playwright test` (`7 passed` across `core-journey.spec.ts`, `auth-and-roles.spec.ts`, and `roles-and-responsive.spec.ts`) runs against Next.js using mocked API routes to verify responsive layout, role gating, and UI workflows deterministically.
-- **Live deployment verification:** Live connectivity, CORS preflight, database readiness, and public booking availability are verified directly against the deployed Render API (`https://stayos-api-p5sf.onrender.com`) and Vercel frontend (`https://stay-os-eight.vercel.app`), while live LLM + DB execution is verified via `backend/scripts/live_groq_smoke.py`.
+- **Mocked browser verification.** The premium production build passed all 10 Playwright tests, including role routing, booking retries, and the guest journey with synthetic fixtures.
+- **Hosted verification.** Render health, PostgreSQL and Redis readiness, credentialed CORS, and public booking availability were checked against the live services. Authenticated demo workflows require the hosted role memberships and seeded stays.
+- **Live model verification.** An isolated PostgreSQL smoke test used real Groq inference and FastEmbed hybrid retrieval to answer one fictional policy question with a citation. See [PROGRESS.md](PROGRESS.md) for the release checks and environment limits.
 
 ## Repository Structure
 
@@ -273,6 +255,7 @@ stayOS/
 - [Implementation Specification](IMPLEMENTATION_PLAN.md)
 - [Engineering Progress](PROGRESS.md)
 - [Free Portfolio Deployment Guide](docs/deployment.md)
+- [Premium Demo Seed and Account Setup](docs/premium-demo.md)
 - [Deployment Blueprint (Render Free)](render.yaml)
 - [Deployment Blueprint (Paid Workers)](render.production.yaml)
 

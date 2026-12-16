@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 754" role="img" aria-labelledby="title desc">
+  <title id="title">StayOS hosted architecture</title>
+  <desc id="desc">Vercel serves the StayOS Next.js portals. Supabase Auth verifies staff identities. Render hosts FastAPI, hotel services, WebSockets, LangGraph and FastEmbed. Supabase Postgres provides transactions and hybrid retrieval. Upstash Redis carries event notifications. QStash sends signed scheduled callbacks to Render. Groq runs model inference.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path fill="#8BACAB" d="M0 0 10 5 0 10Z"/>
+    </marker>
+    <marker id="gold-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path fill="#D9BA7D" d="M0 0 10 5 0 10Z"/>
+    </marker>
+    <style>
+      text{font-family:Geist,Inter,Arial,sans-serif}
+      .title{fill:#F7F7F2;font-size:34px;font-weight:700;letter-spacing:-.7px}
+      .section{fill:#F7F7F2;font-size:20px;font-weight:700}
+      .subhead{fill:#F7F7F2;font-size:16px;font-weight:700}
+      .body{fill:#C7D6D1;font-size:14px}
+      .small{fill:#A9C0BA;font-size:12px}
+      .tag{fill:#D9BA7D;font-size:11px;font-weight:700;letter-spacing:1.45px}
+      .node{fill:#122827;stroke:#35514F;stroke-width:1}
+      .inner{fill:#192F2D;stroke:#405C55;stroke-width:1}
+      .link{fill:none;stroke:#8BACAB;stroke-width:1.8;marker-end:url(#arrow)}
+      .async{fill:none;stroke:#D9BA7D;stroke-width:1.8;stroke-dasharray:6 5;marker-end:url(#gold-arrow)}
+      .wire-label{fill:#D5DFDC;font-size:11px;font-weight:600;paint-order:stroke;stroke:#0B1B1C;stroke-width:5px;stroke-linejoin:round}
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="1278" height="752" rx="17" fill="#0B1B1C" stroke="#38534E"/>
+  <text x="50" y="55" class="title">StayOS hosted architecture</text>
+  <text x="52" y="82" class="body">Independent hotel operations · Direct booking · Secure guest services</text>
+
+  <path class="async" d="M176 156V122H1080V156"/>
+  <text x="627" y="115" text-anchor="middle" class="wire-label">Staff password sign-in</text>
+
+  <rect x="50" y="156" width="250" height="204" rx="12" class="node"/>
+  <text x="70" y="184" class="tag">VERCEL</text>
+  <text x="70" y="216" class="section">Next.js portals</text>
+  <text x="70" y="245" class="body">Public booking and guest stay</text>
+  <text x="70" y="269" class="body">Owner and staff workspaces</text>
+  <text x="70" y="293" class="small">Responsive UI and API snapshots</text>
+  <rect x="352" y="156" width="535" height="308" rx="12" class="node"/>
+  <text x="374" y="184" class="tag">RENDER</text>
+  <text x="374" y="216" class="section">FastAPI modular monolith</text>
+  <rect x="374" y="239" width="226" height="152" rx="8" class="inner"/>
+  <text x="392" y="267" class="subhead">Hotel operations</text>
+  <text x="392" y="294" class="body">Reservations, services, billing</text>
+  <text x="392" y="318" class="body">Hotel scope, roles, guest stays</text>
+  <text x="392" y="342" class="body">Transactional outbox and jobs</text>
+  <text x="392" y="366" class="small">Authenticated WebSockets</text>
+  <rect x="621" y="239" width="244" height="152" rx="8" class="inner"/>
+  <text x="639" y="267" class="subhead">AI concierge</text>
+  <text x="639" y="294" class="body">LangGraph orchestration</text>
+  <text x="639" y="318" class="body">FastEmbed CPU embeddings</text>
+  <text x="639" y="342" class="body">Hybrid retrieval and citations</text>
+  <text x="639" y="366" class="small">Scoped tools · Explicit confirmation</text>
+  <text x="374" y="427" class="small">Authorization and transactional rules stay in the API and domain services.</text>
+  <rect x="931" y="156" width="299" height="204" rx="12" class="node"/>
+  <text x="951" y="184" class="tag">SUPABASE AUTH</text>
+  <text x="951" y="216" class="section">Staff identity</text>
+  <text x="951" y="245" class="body">Controlled hotel onboarding</text>
+  <text x="951" y="269" class="body">Signed access tokens</text>
+  <text x="951" y="293" class="small">JWT verification at FastAPI</text>
+
+  <path class="link" d="M300 240H352"/>
+  <text x="326" y="232" class="wire-label" text-anchor="middle">HTTPS</text>
+  <path class="link" d="M352 282H300"/>
+  <text x="326" y="274" class="wire-label" text-anchor="middle">WS</text>
+  <path class="link" d="M887 240H931"/>
+  <text x="909" y="232" class="wire-label" text-anchor="middle">JWT</text>
+
+  <path class="link" d="M446 464V506H181V551"/>
+  <text x="286" y="497" class="wire-label" text-anchor="middle">SQL and retrieval</text>
+  <path class="link" d="M535 464V529H460V551"/>
+  <text x="495" y="520" class="wire-label" text-anchor="middle">Pub/Sub</text>
+  <path class="async" d="M750 551V529H685V464"/>
+  <text x="738" y="519" class="wire-label" text-anchor="middle">Signed callbacks</text>
+  <path class="async" d="M815 464V505H1090V551"/>
+  <text x="1003" y="496" class="wire-label" text-anchor="middle">Scoped inference</text>
+
+  <rect x="50" y="551" width="262" height="141" rx="12" class="node"/>
+  <text x="70" y="579" class="tag">SUPABASE POSTGRES</text>
+  <text x="70" y="611" class="section">Data and knowledge</text>
+  <text x="70" y="640" class="body">Hotel data, billing and outbox</text>
+  <text x="70" y="664" class="small">pgvector and full-text retrieval</text>
+  <rect x="328" y="551" width="264" height="141" rx="12" class="node"/>
+  <text x="348" y="579" class="tag">UPSTASH REDIS</text>
+  <text x="348" y="611" class="section">Real-time delivery</text>
+  <text x="348" y="640" class="body">Committed event notifications</text>
+  <text x="348" y="664" class="small">Clients refresh authorized data</text>
+  <rect x="608" y="551" width="284" height="141" rx="12" class="node"/>
+  <text x="628" y="579" class="tag">UPSTASH QSTASH</text>
+  <text x="628" y="611" class="section">Scheduled automation</text>
+  <text x="628" y="640" class="body">Outbox, reminders and alerts</text>
+  <text x="628" y="664" class="small">Signed HTTP delivery to Render</text>
+  <rect x="908" y="551" width="322" height="141" rx="12" class="node"/>
+  <text x="928" y="579" class="tag">GROQ CLOUD</text>
+  <text x="928" y="611" class="section">Model inference</text>
+  <text x="928" y="640" class="body">Answers and tool selection</text>
+  <text x="928" y="664" class="small">Validation and execution stay in StayOS</text>
+
+  <text x="52" y="726" class="small">Guest access is scoped to the checked-in stay. A room QR starts credential exchange.</text>
+</svg>

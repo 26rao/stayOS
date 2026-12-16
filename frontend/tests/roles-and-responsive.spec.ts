@@ -24,6 +24,7 @@ function mockAuthFlow(
               hotel_id: "00000000-0000-0000-0000-000000000101",
               hotel_name: "The Banyan Courtyard (Demo)",
               hotel_slug: "banyan-courtyard-demo",
+              hotel_timezone: "Asia/Kolkata",
               role,
             },
           ],
@@ -40,13 +41,14 @@ test("owner executive overview renders KPIs, charts, alerts and captures screens
   await mockAuthFlow(page, "owner");
 
   await page.route("**/api/v1/hotels/*/analytics**", async (route) => {
+    const range = new URL(route.request().url()).searchParams;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
         currency: "INR",
-        start_date: "2026-12-09",
-        end_date: "2026-12-15",
+        start_date: range.get("start_date"),
+        end_date: range.get("end_date"),
         window_nights: 7,
         revenue_recognition_policy: "Accrual across stay nights",
         total_rooms: 12,
@@ -68,6 +70,14 @@ test("owner executive overview renders KPIs, charts, alerts and captures screens
         feedback_count: 9,
         average_rating: 4.7,
         low_stock_count: 1,
+        booking_trend: [
+          { date: "2026-12-14", bookings: 2, cancelled: 0 },
+          { date: "2026-12-15", bookings: 4, cancelled: 1 },
+        ],
+        department_performance: [
+          { department: "housekeeping", tasks: 10, completed: 9, avg_response_seconds: 120 },
+          { department: "maintenance", tasks: 8, completed: 7, avg_response_seconds: 165 },
+        ],
         low_stock_items: [
           {
             id: "inv-1",
@@ -132,6 +142,12 @@ test("owner executive overview renders KPIs, charts, alerts and captures screens
   await expect(page.getByText("64.3%", { exact: true })).toBeVisible();
   await expect(page.getByText("Filter Coffee Beans")).toBeVisible();
   await expect(page.getByText("4.7 / 5")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Department performance" })).toBeVisible();
+  await page.getByRole("button", { name: "Now cancelled" }).click();
+  await page.getByRole("button", { name: "14 Dec: 0 now cancelled" }).click();
+  await expect(page.getByText("2 bookings · 0 now cancelled")).toBeVisible();
+  await page.getByRole("button", { name: "All bookings" }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   await page.screenshot({
     path: "../docs/screenshots/owner-overview-desktop.png",
@@ -283,6 +299,32 @@ test("manager hub shows shift queues and department roles stay scoped across vie
     path: "../docs/screenshots/booking-mobile.png",
     fullPage: false,
   });
+});
+
+test("front-desk calendar narrows the desk list and checks the selected night", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-16T12:00:00Z"));
+  await mockAuthFlow(page, "reception");
+  await page.route("**/api/v1/hotels/*/notifications**", (route) => route.fulfill({ json: { items: [], total: 0 } }));
+  await page.route("**/api/v1/hotels/*/reservations?**", (route) => route.fulfill({ json: { items: [
+    { id: "today", booking_reference: "PW-DESK-TODAY", guest_name: "Guest Demo", room_number: "201", room_type_name: "Deluxe", arrival_date: "2026-12-16", departure_date: "2026-12-17", guests_count: 2, estimated_total_paise: 500000, status: "confirmed" },
+    { id: "later", booking_reference: "PW-DESK-LATER", guest_name: "Another Demo", room_number: "203", room_type_name: "Deluxe", arrival_date: "2026-12-19", departure_date: "2026-12-21", guests_count: 2, estimated_total_paise: 1000000, status: "confirmed" },
+  ] } }));
+  await page.route("**/api/v1/public/banyan-courtyard-demo/availability?**", async (route) => {
+    expect(new URL(route.request().url()).searchParams.get("arrival")).toBe("2026-12-16");
+    await route.fulfill({ json: { available_rooms: [{ room_id: "205" }, { room_id: "206" }] } });
+  });
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("reception@stayos.example");
+  await page.getByLabel("Password").fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("PW-DESK-LATER")).toBeVisible();
+  const firstDay = page.getByRole("group", { name: "Select a reservation date" }).getByRole("button").first();
+  await expect(firstDay).toContainText("1 in · 0 out");
+  await firstDay.click();
+  await expect(firstDay).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("PW-DESK-TODAY")).toBeVisible();
+  await expect(page.getByText("PW-DESK-LATER")).toHaveCount(0);
+  await expect(page.getByText(/2 rooms available for an overnight stay/)).toBeVisible();
 });
 
 test("maintenance role lands on Maintenance Queue and cannot view analytics or kitchen", async ({

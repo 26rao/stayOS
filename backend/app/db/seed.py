@@ -310,6 +310,9 @@ def seed_policy_documents(
     session: Session,
     *,
     settings: Settings | None = None,
+    documents: list[dict] | None = None,
+    owner_user_id: uuid.UUID | None = None,
+    commit: bool = True,
 ) -> dict[str, int]:
     """Idempotently ingest synthetic hotel policy PDFs into the hotel knowledge base."""
     hotel = session.scalar(
@@ -320,9 +323,9 @@ def seed_policy_documents(
 
     cfg = settings or get_settings()
     provider = get_rag_provider(cfg)
-    owner_id = DEMO_ROLE_USER_IDS["owner"]
+    owner_id = owner_user_id or DEMO_ROLE_USER_IDS["owner"]
     created = 0
-    for doc_spec in FICTIONAL_POLICY_PDFS:
+    for doc_spec in FICTIONAL_POLICY_PDFS if documents is None else documents:
         pdf_bytes = _build_minimal_pdf(doc_spec["pages"])
         sha = hashlib.sha256(pdf_bytes).hexdigest()
         existing = session.scalar(
@@ -346,6 +349,7 @@ def seed_policy_documents(
             content_type="application/pdf",
             raw_bytes=pdf_bytes,
             settings=cfg,
+            commit=commit,
         )
         created += 1
     return {"documents_created": created}

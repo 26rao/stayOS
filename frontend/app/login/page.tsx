@@ -13,7 +13,6 @@ import { Badge, Button, Card } from "@/components/ui/primitives";
 import {
   canRoleAccessPath,
   getDefaultRouteForRole,
-  normalizeRole,
   ROLE_LABELS,
   useAuth,
 } from "@/lib/auth";
@@ -46,10 +45,9 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     try {
-      const { me, landingPath } = await signIn(email.trim(), password);
-      const firstRole = normalizeRole(me.memberships[0]?.role);
+      const { role, landingPath } = await signIn(email.trim(), password);
       const target =
-        nextParam && firstRole && canRoleAccessPath(firstRole, nextParam)
+        nextParam && canRoleAccessPath(role, nextParam)
           ? nextParam
           : landingPath;
       router.replace(target);
@@ -76,15 +74,13 @@ export default function LoginPage() {
             </Link>
 
             <p className="mt-10 text-xs font-semibold uppercase tracking-widest text-gold">
-              Staff &amp; Executive Access
+              Staff &amp; owner access
             </p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white">
-              Intelligent hospitality. Automated operations.
+              Your hotel workspace
             </h1>
             <p className="mt-4 text-sm leading-relaxed text-white/75">
-              Sign in with your Supabase Auth credentials. StayOS resolves your
-              verified hotel membership and routes you directly to your
-              authorized workspace.
+              Sign in with the account provided by your hotel to open your assigned workspace.
             </p>
           </div>
 
@@ -92,8 +88,7 @@ export default function LoginPage() {
             <div className="flex items-start gap-2.5">
               <IconShield className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
               <p>
-                Role-based permissions and tenant isolation are enforced on the
-                server. Self-registration is disabled.
+                Need access? Ask your property administrator to set up your staff account.
               </p>
             </div>
             <div className="flex items-start gap-2.5">

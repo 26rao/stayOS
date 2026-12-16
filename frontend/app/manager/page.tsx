@@ -23,6 +23,8 @@ import {
 } from "@/components/ui/primitives";
 import { apiFetch, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { hotelDate } from "@/lib/hotelDate";
+import { useMinuteClock } from "@/lib/useMinuteClock";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface ReservationItem {
@@ -72,6 +74,8 @@ interface NotificationItem {
 export default function ManagerHubPage() {
   const { activeMembership } = useAuth();
   const hotelId = activeMembership?.hotel_id ?? "";
+  const now = useMinuteClock();
+  const today = hotelDate(activeMembership?.hotel_timezone, new Date(now));
 
   const [reservations, setReservations] = useState<ReservationItem[]>([]);
   const [rooms, setRooms] = useState<RoomItem[]>([]);
@@ -147,17 +151,14 @@ export default function ManagerHubPage() {
   }
 
   const summary = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const nowMs = Date.now();
-    const arrivals = reservations.filter(
-      (r) => r.status === "confirmed" && r.arrival_date <= today,
-    );
-    const departures = reservations.filter(
-      (r) => r.status === "checked_in" && r.departure_date <= today,
-    );
-    const openTasks = tasks.filter((t) => t.status !== "completed");
+    const dueArrivals = reservations.filter((r) => r.status === "confirmed" && r.arrival_date <= today);
+    const activeStays = reservations.filter((r) => r.status === "checked_in");
+    const dueDepartures = activeStays.filter((r) => r.departure_date <= today);
+    const arrivals = dueArrivals.filter((r) => r.arrival_date === today);
+    const departures = dueDepartures.filter((r) => r.departure_date === today);
+    const openTasks = tasks.filter((t) => t.status !== "completed").sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at));
     const overdueTasks = openTasks.filter(
-      (t) => new Date(t.due_at).getTime() < nowMs,
+      (t) => Date.parse(t.due_at) < now,
     );
     const hkOpen = openTasks.filter((t) => t.department === "housekeeping").length;
     const maintOpen = openTasks.filter((t) => t.department === "maintenance").length;
@@ -167,15 +168,18 @@ export default function ManagerHubPage() {
     return {
       arrivals,
       departures,
+      carryover: dueArrivals.length + dueDepartures.length - arrivals.length - departures.length,
+      activeStays: activeStays.length,
       openTasks,
       overdueTasks,
       hkOpen,
       maintOpen,
       readyRooms,
       dirtyRooms,
+      outOfServiceRooms: rooms.length - readyRooms - dirtyRooms,
       lowStock,
     };
-  }, [inventory, reservations, rooms, tasks]);
+  }, [inventory, reservations, rooms, tasks, today, now]);
 
   return (
     <AuthenticatedShell
@@ -214,11 +218,12 @@ export default function ManagerHubPage() {
             <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Card className="p-4">
                 <p className="text-xs font-medium text-ink-muted">
-                  Due Arrivals / Departures
+                  Today’s arrivals / departures
                 </p>
                 <p className="mt-1.5 text-2xl font-semibold text-ink">
                   {summary.arrivals.length} / {summary.departures.length}
                 </p>
+                <p className="mt-1 text-xs text-ink-muted">{summary.activeStays} in house{summary.carryover > 0 ? ` · ${summary.carryover} carried over` : ""}</p>
                 <Link
                   href="/staff/reservations"
                   className="mt-1 inline-block text-xs font-medium text-forest hover:underline"
@@ -234,9 +239,10 @@ export default function ManagerHubPage() {
                 <p className="mt-1.5 text-2xl font-semibold text-ink">
                   {summary.readyRooms}{" "}
                   <span className="text-sm font-normal text-ink-muted">
-                    ready · {summary.dirtyRooms} dirty
+                    ready · {summary.dirtyRooms} to clean
                   </span>
                 </p>
+                <p className="mt-1 text-xs text-ink-muted">{summary.outOfServiceRooms} out of service</p>
                 <Link
                   href="/owner/rooms"
                   className="mt-1 inline-block text-xs font-medium text-forest hover:underline"
@@ -280,6 +286,24 @@ export default function ManagerHubPage() {
               </Card>
             </section>
 
+            <Card className="border-forest/15 bg-forest-soft p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-semibold text-forest">Front desk today</h2>
+                <time dateTime={today} className="text-xs text-ink-muted">{today}</time>
+              </div>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                {[{ label: "Arriving", items: summary.arrivals }, { label: "Leaving", items: summary.departures }].map(({ label, items }) => (
+                  <section key={label} className="rounded-control bg-surface p-3">
+                    <h3 className="text-sm font-medium">{label}</h3>
+                    {items.length ? <ul className="mt-1 divide-y divide-border-warm">
+                      {items.slice(0, 4).map((stay) => <li key={stay.id} className="flex justify-between gap-2 py-1.5 text-sm"><span>{stay.guest_name}</span><span className="shrink-0 text-ink-muted">Room {stay.room_number}</span></li>)}
+                    </ul> : <p className="mt-1 text-xs text-ink-muted">No rooms due today.</p>}
+                    {items.length > 4 && <Link href="/staff/reservations" className="mt-1 block text-xs font-medium underline">View all {items.length}</Link>}
+                  </section>
+                ))}
+              </div>
+            </Card>
+
             {/* Actionable Operational Queues */}
             <section className="grid gap-6 lg:grid-cols-2">
               <Card className="p-5">
@@ -309,7 +333,7 @@ export default function ManagerHubPage() {
                   <ul className="mt-4 divide-y divide-border-warm text-sm">
                     {summary.openTasks.slice(0, 6).map((task) => {
                       const isOverdue =
-                        new Date(task.due_at).getTime() < Date.now();
+                        Date.parse(task.due_at) < now;
                       return (
                         <li
                           key={task.id}

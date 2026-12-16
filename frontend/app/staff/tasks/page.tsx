@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/primitives";
 import { apiFetch, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useMinuteClock } from "@/lib/useMinuteClock";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface StaffTask {
@@ -25,6 +26,7 @@ interface StaffTask {
   title: string;
   status: "pending" | "assigned" | "in_progress" | "completed";
   due_at: string;
+  escalated_at?: string | null;
 }
 
 function taskStatusBadge(
@@ -45,10 +47,12 @@ function taskStatusBadge(
 export default function StaffTasksPage() {
   const { activeMembership, activeRole } = useAuth();
   const hotelId = activeMembership?.hotel_id ?? "";
+  const now = useMinuteClock();
 
   const [tasks, setTasks] = useState<StaffTask[]>([]);
   const [deptFilter, setDeptFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [urgency, setUrgency] = useState("all");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -158,23 +162,29 @@ export default function StaffTasksPage() {
           };
 
   const counts = useMemo(() => {
-    const nowMs = Date.now();
     const open = tasks.filter((t) => t.status !== "completed");
     return {
       open: open.length,
-      overdue: open.filter((t) => new Date(t.due_at).getTime() < nowMs).length,
+      overdue: open.filter((t) => Date.parse(t.due_at) < now).length,
       completed: tasks.filter((t) => t.status === "completed").length,
     };
-  }, [tasks]);
+  }, [now, tasks]);
 
   const visibleTasks = tasks.filter((t) => {
+    if (urgency !== "all" && t.status === "completed") return false;
+    if (urgency === "overdue" && Date.parse(t.due_at) >= now) return false;
+    if (urgency === "escalated" && !t.escalated_at) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
       t.room_number.toLowerCase().includes(q) ||
       t.title.toLowerCase().includes(q)
     );
-  });
+  }).sort((a, b) => (
+    Number(a.status === "completed") - Number(b.status === "completed") ||
+    Number(Boolean(b.escalated_at)) - Number(Boolean(a.escalated_at)) ||
+    Date.parse(a.due_at) - Date.parse(b.due_at)
+  ));
 
   return (
     <AuthenticatedShell
@@ -260,6 +270,7 @@ export default function StaffTasksPage() {
                 <button
                   key={tab.label}
                   type="button"
+                  aria-pressed={statusFilter === tab.value}
                   onClick={() => setStatusFilter(tab.value)}
                   className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
                     statusFilter === tab.value
@@ -273,13 +284,15 @@ export default function StaffTasksPage() {
             </div>
           </div>
 
-          <input
-            type="search"
-            placeholder="Search room or request..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-9 w-full rounded-lg border border-border-warm bg-surface px-3 text-xs sm:w-64"
-          />
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <select aria-label="Task urgency" value={urgency} onChange={(event) => setUrgency(event.target.value)} className="h-9 rounded-control border border-border-warm bg-surface px-2 text-xs">
+              <option value="all">All urgency levels</option>
+              <option value="overdue">Overdue</option>
+              <option value="escalated">Escalated</option>
+            </select>
+            <input type="search" aria-label="Find a task" placeholder="Search room or request…" value={search}
+              onChange={(e) => setSearch(e.target.value)} className="h-9 min-w-0 grow rounded-control border border-border-warm bg-surface px-3 text-xs sm:w-48" />
+          </div>
         </div>
 
         {loading ? (
@@ -298,20 +311,21 @@ export default function StaffTasksPage() {
             {visibleTasks.map((task) => {
               const isOverdue =
                 task.status !== "completed" &&
-                new Date(task.due_at).getTime() < Date.now();
+                Date.parse(task.due_at) < now;
               return (
-                <Card key={task.id} className="flex flex-col justify-between p-5">
+                <Card key={task.id} className="flex flex-col justify-between p-4">
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-base font-semibold text-ink">
                           Room {task.room_number}
                         </span>
-                        <Badge variant="neutral">{task.department}</Badge>
+                        {!isDeptStaff && <Badge variant="neutral">{task.department}</Badge>}
                         <Badge variant={taskStatusBadge(task.status)}>
-                          {task.status}
+                          {task.status.replaceAll("_", " ")}
                         </Badge>
                         {isOverdue && <Badge variant="danger">Overdue</Badge>}
+                        {task.escalated_at && task.status !== "completed" && <Badge variant="warning">Escalated</Badge>}
                       </div>
                       <span className="text-xs text-ink-muted">
                         {task.assigned_membership_id ? "Assigned" : "Unassigned"}
@@ -319,7 +333,7 @@ export default function StaffTasksPage() {
                     </div>
                     <p className="mt-2 text-sm text-ink">{task.title}</p>
                     <p className="mt-1 text-xs text-ink-muted">
-                      Due: {new Date(task.due_at).toLocaleString()}
+                      Due: <time dateTime={task.due_at}>{new Date(task.due_at).toLocaleString("en-IN", { timeZone: activeMembership?.hotel_timezone })}</time>
                     </p>
                   </div>
 
@@ -342,7 +356,7 @@ export default function StaffTasksPage() {
                             handleTransition(task.id, "in_progress")
                           }
                         >
-                          Accept &amp; start
+                          {activeRole === "housekeeping" ? "Start cleaning or service" : activeRole === "maintenance" ? "Start repair" : "Accept & start"}
                         </Button>
                       )}
                       {task.status === "in_progress" && (
@@ -352,7 +366,7 @@ export default function StaffTasksPage() {
                           variant="accent"
                           onClick={() => handleTransition(task.id, "completed")}
                         >
-                          Mark completed
+                          {activeRole === "maintenance" ? "Resolve issue" : "Mark completed"}
                         </Button>
                       )}
                     </div>

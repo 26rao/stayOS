@@ -74,7 +74,7 @@ test("unauthenticated visitor is redirected to login and role routing enforces a
   expect(storedToken).toBeNull();
 });
 
-test("kitchen login resolves to /staff/kitchen and expired 401 session redirects cleanly", async ({
+test("kitchen login stores only a verified token and a protected API 401 expires the live session", async ({
   page,
 }) => {
   await page.route("**/auth/v1/token**", async (route) => {
@@ -89,6 +89,8 @@ test("kitchen login resolves to /staff/kitchen and expired 401 session redirects
   await page.route("**/api/v1/me", async (route) => {
     callCount += 1;
     if (callCount === 1) {
+      expect(route.request().headers().authorization).toBe("Bearer pw-kitchen-jwt");
+      expect(await page.evaluate(() => sessionStorage.getItem("stayos_access_token"))).toBeNull();
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -149,12 +151,15 @@ test("kitchen login resolves to /staff/kitchen and expired 401 session redirects
   await expect(sidebarNav.getByRole("link", { name: "Inventory" })).toBeVisible();
   await expect(sidebarNav.getByRole("link", { name: "Reservations" })).toHaveCount(0);
 
-  // Reload triggers 401 from /api/v1/me -> redirects to /login with expired banner
-  await page.reload();
-  await expect(page).toHaveURL(/\/login\?next=%2Fstaff%2Fkitchen&expired=1/);
+  await page.route("**/api/v1/hotels/*/inventory**", (route) => route.fulfill({
+    status: 401, json: { code: "unauthenticated", message: "Expired" },
+  }));
+  await sidebarNav.getByRole("link", { name: "Inventory" }).click();
+  await expect(page).toHaveURL(/\/login\?next=%2Fowner%2Finventory&expired=1/);
   await expect(
     page.getByText("Your session expired. Please sign in again."),
   ).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("stayos_access_token"))).toBeNull();
 });
 
 test("network failure surfaces actionable connectivity message instead of raw Failed to fetch", async ({
