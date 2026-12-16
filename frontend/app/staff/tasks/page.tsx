@@ -1,23 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
+import { IconClipboardList } from "@/components/ui/icons";
 import {
-  ApiError,
-  apiFetch,
-  clearStoredToken,
-  getStoredToken,
-} from "@/lib/api";
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  Skeleton,
+} from "@/components/ui/primitives";
+import { apiFetch, getStoredToken } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
-
-interface Hotel {
-  id: string;
-  name: string;
-  role: string;
-}
 
 interface StaffTask {
   id: string;
@@ -29,112 +27,89 @@ interface StaffTask {
   due_at: string;
 }
 
+function taskStatusBadge(
+  status: StaffTask["status"],
+): "gold" | "warning" | "forest" | "success" {
+  switch (status) {
+    case "pending":
+      return "gold";
+    case "assigned":
+      return "warning";
+    case "in_progress":
+      return "forest";
+    case "completed":
+      return "success";
+  }
+}
+
 export default function StaffTasksPage() {
-  const router = useRouter();
-  const [hotels, setHotels] = useState<Hotel[]>([]);
-  const [selectedHotelId, setSelectedHotelId] = useState("");
+  const { activeMembership, activeRole } = useAuth();
+  const hotelId = activeMembership?.hotel_id ?? "";
+
   const [tasks, setTasks] = useState<StaffTask[]>([]);
   const [deptFilter, setDeptFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedHotel = hotels.find((h) => h.id === selectedHotelId) ?? null;
-  const isDeptStaff = ["housekeeping", "maintenance"].includes(
-    selectedHotel?.role ?? "",
-  );
-  const canOperate = [
-    "owner",
-    "manager",
-    "reception",
-    "housekeeping",
-    "maintenance",
-  ].includes(selectedHotel?.role ?? "");
+  const isDeptStaff =
+    activeRole === "housekeeping" || activeRole === "maintenance";
+  const canOperate =
+    activeRole !== null &&
+    ["owner", "manager", "reception", "housekeeping", "maintenance"].includes(
+      activeRole,
+    );
 
   const loadTasks = useCallback(
-    async (hotelId: string, dept: string, status: string) => {
-      const qs = new URLSearchParams({ limit: "100" });
-      if (dept) qs.set("department", dept);
-      if (status) qs.set("status", status);
-      const res = await apiFetch<{ items: StaffTask[] }>(
-        `/api/v1/hotels/${hotelId}/tasks?${qs.toString()}`,
-      );
-      setTasks(res.items);
+    async (targetHotelId: string, dept: string, status: string) => {
+      if (!targetHotelId) return;
+      setError(null);
+      try {
+        const qs = new URLSearchParams({ limit: "100" });
+        if (dept && !isDeptStaff) qs.set("department", dept);
+        if (status) qs.set("status", status);
+        const res = await apiFetch<{ items: StaffTask[] }>(
+          `/api/v1/hotels/${targetHotelId}/tasks?${qs.toString()}`,
+        );
+        setTasks(res.items);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load tasks");
+      } finally {
+        setLoading(false);
+      }
     },
-    [],
+    [isDeptStaff],
   );
 
-  const syncTasks = useCallback(async () => {
-    if (selectedHotelId) {
-      await loadTasks(selectedHotelId, deptFilter, statusFilter);
+  useEffect(() => {
+    if (!hotelId) {
+      setLoading(false);
+      return;
     }
-  }, [deptFilter, loadTasks, selectedHotelId, statusFilter]);
+    setLoading(true);
+    void loadTasks(hotelId, deptFilter, statusFilter);
+  }, [deptFilter, hotelId, loadTasks, statusFilter]);
+
+  const syncTasks = useCallback(async () => {
+    if (hotelId) {
+      await loadTasks(hotelId, deptFilter, statusFilter);
+    }
+  }, [deptFilter, hotelId, loadTasks, statusFilter]);
 
   const realtimeStatus = useRealtimeSync({
-    path: selectedHotelId ? `/api/v1/ws/hotels/${selectedHotelId}` : null,
+    path: hotelId ? `/api/v1/ws/hotels/${hotelId}` : null,
     token: getStoredToken(),
-    enabled: Boolean(selectedHotelId),
+    enabled: Boolean(hotelId),
     onSync: syncTasks,
   });
 
-  useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
-
-    let cancelled = false;
-    async function init() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await apiFetch<{ items: Hotel[] }>("/api/v1/hotels?limit=50");
-        if (cancelled) return;
-        setHotels(res.items);
-        if (res.items.length > 0) {
-          const first = res.items[0];
-          setSelectedHotelId(first.id);
-          await loadTasks(first.id, "", "");
-        }
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          clearStoredToken();
-          router.replace("/login");
-          return;
-        }
-        setError(err instanceof Error ? err.message : "Failed to load tasks");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    init();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadTasks, router]);
-
-  async function handleFilter(hotelId: string, dept: string, status: string) {
-    setSelectedHotelId(hotelId);
-    setDeptFilter(dept);
-    setStatusFilter(status);
-    setLoading(true);
-    setError(null);
-    try {
-      await loadTasks(hotelId, dept, status);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load tasks");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   async function handleAssign(taskId: string) {
-    if (!selectedHotelId) return;
+    if (!hotelId) return;
     setError(null);
     try {
       const updated = await apiFetch<StaffTask>(
-        `/api/v1/hotels/${selectedHotelId}/tasks/${taskId}/assign`,
+        `/api/v1/hotels/${hotelId}/tasks/${taskId}/assign`,
         { method: "POST", body: JSON.stringify({}) },
       );
       setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
@@ -147,11 +122,11 @@ export default function StaffTasksPage() {
     taskId: string,
     targetStatus: "in_progress" | "completed",
   ) {
-    if (!selectedHotelId) return;
+    if (!hotelId) return;
     setError(null);
     try {
       const updated = await apiFetch<StaffTask>(
-        `/api/v1/hotels/${selectedHotelId}/tasks/${taskId}/transition`,
+        `/api/v1/hotels/${hotelId}/tasks/${taskId}/transition`,
         {
           method: "POST",
           body: JSON.stringify({ target_status: targetStatus }),
@@ -163,10 +138,48 @@ export default function StaffTasksPage() {
     }
   }
 
+  const pageMeta =
+    activeRole === "housekeeping"
+      ? {
+          title: "Housekeeping Queue",
+          subtitle:
+            "Cleaning requests, room turnovers, and guest linen deliveries.",
+        }
+      : activeRole === "maintenance"
+        ? {
+            title: "Maintenance Queue",
+            subtitle:
+              "Guest repair tickets, HVAC/plumbing complaints, and SLA resolution.",
+          }
+        : {
+            title: "Housekeeping & Maintenance Tasks",
+            subtitle:
+              "Department task queues, assignment controls, and real-time SLA updates.",
+          };
+
+  const counts = useMemo(() => {
+    const nowMs = Date.now();
+    const open = tasks.filter((t) => t.status !== "completed");
+    return {
+      open: open.length,
+      overdue: open.filter((t) => new Date(t.due_at).getTime() < nowMs).length,
+      completed: tasks.filter((t) => t.status === "completed").length,
+    };
+  }, [tasks]);
+
+  const visibleTasks = tasks.filter((t) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.room_number.toLowerCase().includes(q) ||
+      t.title.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <AuthenticatedShell
-      title="Housekeeping & Maintenance Tasks"
-      subtitle="Department task queues, assignment controls, and real-time SLA updates."
+      title={pageMeta.title}
+      subtitle={pageMeta.subtitle}
       allowedRoles={[
         "owner",
         "manager",
@@ -175,144 +188,180 @@ export default function StaffTasksPage() {
         "maintenance",
       ]}
       actions={
-        realtimeStatus !== "idle" ? (
-          <span className="rounded-full border border-border-warm bg-ivory px-2.5 py-1 text-xs font-medium text-ink-muted">
-            Sync: {realtimeStatus}
-          </span>
-        ) : undefined
+        <div className="flex items-center gap-2">
+          {realtimeStatus !== "idle" && (
+            <Badge variant={realtimeStatus === "live" ? "success" : "neutral"}>
+              Sync: {realtimeStatus}
+            </Badge>
+          )}
+          {(activeRole === "housekeeping" ||
+            activeRole === "manager" ||
+            activeRole === "owner") && (
+            <Link
+              href="/owner/rooms"
+              className="inline-flex h-8 items-center rounded-lg border border-border-warm bg-surface px-3 text-xs font-medium text-ink hover:bg-ivory"
+            >
+              Rooms Readiness
+            </Link>
+          )}
+        </div>
       }
     >
-      <div>
+      <div className="space-y-5">
+        {error && (
+          <ErrorBanner
+            message={error}
+            onRetry={() => void loadTasks(hotelId, deptFilter, statusFilter)}
+          />
+        )}
 
-      {error && (
-        <p
-          role="alert"
-          className="mt-4 rounded-md bg-red-50 px-4 py-2.5 text-sm text-red-700"
-        >
-          {error}
-        </p>
-      )}
+        <section className="grid grid-cols-3 gap-3">
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Open Tasks</p>
+            <p className="mt-1 text-xl font-semibold text-ink">{counts.open}</p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Overdue SLA</p>
+            <p className="mt-1 text-xl font-semibold text-red-700">
+              {counts.overdue}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Completed</p>
+            <p className="mt-1 text-xl font-semibold text-emerald-800">
+              {counts.completed}
+            </p>
+          </Card>
+        </section>
 
-      {loading ? (
-        <p className="mt-8 text-sm text-slate-500">Loading task board...</p>
-      ) : hotels.length === 0 ? (
-        <p className="mt-8 rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-          No active hotel memberships found.
-        </p>
-      ) : (
-        <div className="mt-6 space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              aria-label="Property"
-              value={selectedHotelId}
-              onChange={(e) =>
-                handleFilter(e.target.value, deptFilter, statusFilter)
-              }
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
-            >
-              {hotels.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.role})
-                </option>
-              ))}
-            </select>
-
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             {!isDeptStaff && (
               <select
                 aria-label="Department filter"
                 value={deptFilter}
-                onChange={(e) =>
-                  handleFilter(selectedHotelId, e.target.value, statusFilter)
-                }
-                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                onChange={(e) => setDeptFilter(e.target.value)}
+                className="h-9 rounded-lg border border-border-warm bg-surface px-3 text-xs font-medium text-ink"
               >
                 <option value="">All departments</option>
-                <option value="housekeeping">housekeeping</option>
-                <option value="maintenance">maintenance</option>
+                <option value="housekeeping">Housekeeping</option>
+                <option value="maintenance">Maintenance</option>
               </select>
             )}
 
-            <select
-              aria-label="Task status filter"
-              value={statusFilter}
-              onChange={(e) =>
-                handleFilter(selectedHotelId, deptFilter, e.target.value)
-              }
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
-            >
-              <option value="">All statuses</option>
-              <option value="pending">pending</option>
-              <option value="assigned">assigned</option>
-              <option value="in_progress">in_progress</option>
-              <option value="completed">completed</option>
-            </select>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { value: "", label: "All" },
+                { value: "pending", label: "Pending" },
+                { value: "assigned", label: "Assigned" },
+                { value: "in_progress", label: "In Progress" },
+                { value: "completed", label: "Completed" },
+              ].map((tab) => (
+                <button
+                  key={tab.label}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.value)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                    statusFilter === tab.value
+                      ? "bg-forest text-white"
+                      : "border border-border-warm bg-surface text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {tasks.length === 0 ? (
-            <p className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-              No tasks match the current filters.
-            </p>
-          ) : (
-            <ul className="space-y-3">
-              {tasks.map((task) => (
-                <li
-                  key={task.id}
-                  className="rounded-lg border border-slate-200 bg-white p-4 text-sm"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-semibold">
-                        Room {task.room_number}
-                      </span>{" "}
-                      · <span className="capitalize">{task.department}</span> ·{" "}
-                      <span className="font-medium uppercase">
-                        {task.status}
+          <input
+            type="search"
+            placeholder="Search room or request..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 w-full rounded-lg border border-border-warm bg-surface px-3 text-xs sm:w-64"
+          />
+        </div>
+
+        {loading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </div>
+        ) : visibleTasks.length === 0 ? (
+          <EmptyState
+            icon={<IconClipboardList className="h-5 w-5" />}
+            title="No tasks match the current filters"
+            description="New housekeeping or maintenance requests appear automatically when submitted."
+          />
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {visibleTasks.map((task) => {
+              const isOverdue =
+                task.status !== "completed" &&
+                new Date(task.due_at).getTime() < Date.now();
+              return (
+                <Card key={task.id} className="flex flex-col justify-between p-5">
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-base font-semibold text-ink">
+                          Room {task.room_number}
+                        </span>
+                        <Badge variant="neutral">{task.department}</Badge>
+                        <Badge variant={taskStatusBadge(task.status)}>
+                          {task.status}
+                        </Badge>
+                        {isOverdue && <Badge variant="danger">Overdue</Badge>}
+                      </div>
+                      <span className="text-xs text-ink-muted">
+                        {task.assigned_membership_id ? "Assigned" : "Unassigned"}
                       </span>
                     </div>
-                    <span className="text-xs text-slate-500">
-                      {task.assigned_membership_id ? "Assigned" : "Unassigned"}
-                    </span>
+                    <p className="mt-2 text-sm text-ink">{task.title}</p>
+                    <p className="mt-1 text-xs text-ink-muted">
+                      Due: {new Date(task.due_at).toLocaleString()}
+                    </p>
                   </div>
-                  <p className="mt-1 text-slate-700">{task.title}</p>
+
                   {canOperate && task.status !== "completed" && (
-                    <div className="mt-3 flex flex-wrap gap-2">
+                    <div className="mt-4 flex flex-wrap gap-2 border-t border-border-warm pt-3">
                       {task.status === "pending" && (
-                        <button
+                        <Button
                           type="button"
+                          size="sm"
                           onClick={() => handleAssign(task.id)}
-                          className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
                         >
                           {isDeptStaff ? "Claim task" : "Auto-assign"}
-                        </button>
+                        </Button>
                       )}
                       {task.status === "assigned" && (
-                        <button
+                        <Button
                           type="button"
+                          size="sm"
                           onClick={() =>
                             handleTransition(task.id, "in_progress")
                           }
-                          className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
                         >
                           Accept &amp; start
-                        </button>
+                        </Button>
                       )}
                       {task.status === "in_progress" && (
-                        <button
+                        <Button
                           type="button"
+                          size="sm"
+                          variant="accent"
                           onClick={() => handleTransition(task.id, "completed")}
-                          className="rounded bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-600"
                         >
                           Mark completed
-                        </button>
+                        </Button>
                       )}
                     </div>
                   )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+                </Card>
+              );
+            })}
+          </div>
+        )}
       </div>
     </AuthenticatedShell>
   );

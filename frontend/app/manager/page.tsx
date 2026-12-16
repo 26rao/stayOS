@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
+  IconAlertTriangle,
   IconBed,
   IconBell,
   IconCalendar,
@@ -11,117 +13,453 @@ import {
   IconPackage,
   IconUtensils,
 } from "@/components/ui/icons";
-import { Badge, Card } from "@/components/ui/primitives";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  Skeleton,
+} from "@/components/ui/primitives";
+import { apiFetch, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
-const MANAGER_SURFACES = [
-  {
-    title: "Reservations & Front Desk",
-    description:
-      "Review arrivals, departures, check-ins, guest QR credentials, and guest folio checkout.",
-    href: "/staff/reservations",
-    icon: IconCalendar,
-    badge: "Shift Ops",
-  },
-  {
-    title: "Rooms & Readiness",
-    description:
-      "Track clean, dirty, and out-of-service rooms across all floors in real time.",
-    href: "/owner/rooms",
-    icon: IconBed,
-    badge: "Readiness",
-  },
-  {
-    title: "Department Tasks & Escalations",
-    description:
-      "Assign housekeeping and maintenance work and resolve overdue service queues.",
-    href: "/staff/tasks",
-    icon: IconClipboardList,
-    badge: "Housekeeping & Maint.",
-  },
-  {
-    title: "Kitchen Preparation Queue",
-    description:
-      "Monitor incoming guest food orders and coordinate culinary dispatch.",
-    href: "/staff/kitchen",
-    icon: IconUtensils,
-    badge: "Culinary",
-  },
-  {
-    title: "Low-Stock Visibility",
-    description:
-      "Inspect pantry stock levels and low-stock thresholds (read-only operational view).",
-    href: "/owner/inventory",
-    icon: IconPackage,
-    badge: "Read-Only",
-  },
-  {
-    title: "Operational Notifications",
-    description:
-      "Monitor automated escalations, arrival reminders, and low-stock alerts.",
-    href: "/owner/automation",
-    icon: IconBell,
-    badge: "Alerts",
-  },
-];
+interface ReservationItem {
+  id: string;
+  booking_reference: string;
+  guest_name: string;
+  room_number: string;
+  room_type_name: string;
+  arrival_date: string;
+  departure_date: string;
+  status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
+  stay_id: string | null;
+}
+
+interface RoomItem {
+  id: string;
+  number: string;
+  operational_status: "ready" | "dirty" | "out_of_service";
+}
+
+interface StaffTaskItem {
+  id: string;
+  room_number: string;
+  department: "housekeeping" | "maintenance";
+  title: string;
+  status: "pending" | "assigned" | "in_progress" | "completed";
+  due_at: string;
+  assigned_membership_id: string | null;
+}
+
+interface InventoryItem {
+  id: string;
+  name: string;
+  unit: string;
+  quantity: string;
+  reorder_threshold: string;
+  is_low_stock: boolean;
+}
+
+interface NotificationItem {
+  id: string;
+  subject: string;
+  channel: string;
+  created_at: string;
+}
 
 export default function ManagerHubPage() {
   const { activeMembership } = useAuth();
+  const hotelId = activeMembership?.hotel_id ?? "";
+
+  const [reservations, setReservations] = useState<ReservationItem[]>([]);
+  const [rooms, setRooms] = useState<RoomItem[]>([]);
+  const [tasks, setTasks] = useState<StaffTaskItem[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSnapshot = useCallback(async (targetHotelId: string) => {
+    if (!targetHotelId) return;
+    setError(null);
+    try {
+      const [resRes, roomsRes, tasksRes, invRes, notifRes] = await Promise.all([
+        apiFetch<{ items: ReservationItem[] }>(
+          `/api/v1/hotels/${targetHotelId}/reservations?limit=100`,
+        ),
+        apiFetch<{ items: RoomItem[] }>(
+          `/api/v1/hotels/${targetHotelId}/rooms?limit=100`,
+        ),
+        apiFetch<{ items: StaffTaskItem[] }>(
+          `/api/v1/hotels/${targetHotelId}/tasks?limit=100`,
+        ),
+        apiFetch<{ items: InventoryItem[] }>(
+          `/api/v1/hotels/${targetHotelId}/inventory?limit=100`,
+        ),
+        apiFetch<{ items: NotificationItem[] }>(
+          `/api/v1/hotels/${targetHotelId}/notifications?limit=10`,
+        ),
+      ]);
+      setReservations(resRes.items);
+      setRooms(roomsRes.items);
+      setTasks(tasksRes.items);
+      setInventory(invRes.items);
+      setNotifications(notifRes.items);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load operations snapshot",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hotelId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    void loadSnapshot(hotelId);
+  }, [hotelId, loadSnapshot]);
+
+  const realtimeStatus = useRealtimeSync({
+    path: hotelId ? `/api/v1/ws/hotels/${hotelId}` : null,
+    token: getStoredToken(),
+    enabled: Boolean(hotelId),
+    onSync: () => (hotelId ? loadSnapshot(hotelId) : undefined),
+  });
+
+  async function handleQuickAssign(taskId: string) {
+    if (!hotelId) return;
+    setError(null);
+    try {
+      const updated = await apiFetch<StaffTaskItem>(
+        `/api/v1/hotels/${hotelId}/tasks/${taskId}/assign`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not assign task");
+    }
+  }
+
+  const summary = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const nowMs = Date.now();
+    const arrivals = reservations.filter(
+      (r) => r.status === "confirmed" && r.arrival_date <= today,
+    );
+    const departures = reservations.filter(
+      (r) => r.status === "checked_in" && r.departure_date <= today,
+    );
+    const openTasks = tasks.filter((t) => t.status !== "completed");
+    const overdueTasks = openTasks.filter(
+      (t) => new Date(t.due_at).getTime() < nowMs,
+    );
+    const hkOpen = openTasks.filter((t) => t.department === "housekeeping").length;
+    const maintOpen = openTasks.filter((t) => t.department === "maintenance").length;
+    const readyRooms = rooms.filter((r) => r.operational_status === "ready").length;
+    const dirtyRooms = rooms.filter((r) => r.operational_status === "dirty").length;
+    const lowStock = inventory.filter((i) => i.is_low_stock);
+    return {
+      arrivals,
+      departures,
+      openTasks,
+      overdueTasks,
+      hkOpen,
+      maintOpen,
+      readyRooms,
+      dirtyRooms,
+      lowStock,
+    };
+  }, [inventory, reservations, rooms, tasks]);
 
   return (
     <AuthenticatedShell
-      title="Operations Hub"
-      subtitle="Hotel manager control center for daily arrivals, room readiness, and department workload."
+      title="Manager Operations Hub"
+      subtitle="Shift control center for arrivals, room readiness, overdue requests, and department workload."
       allowedRoles={["owner", "manager"]}
+      actions={
+        realtimeStatus !== "idle" ? (
+          <Badge variant={realtimeStatus === "live" ? "success" : "neutral"}>
+            Sync: {realtimeStatus}
+          </Badge>
+        ) : undefined
+      }
     >
       <div className="space-y-6">
-        <Card className="border-forest/15 bg-forest p-6 text-white">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gold">
-                Work-First Property Control
-              </p>
-              <h2 className="mt-1 text-xl font-semibold">
-                {activeMembership?.hotel_name ?? "Active Property"}
-              </h2>
-              <p className="mt-1 max-w-2xl text-sm text-white/75">
-                Coordinate front desk, housekeeping, maintenance, and kitchen
-                workflows. Executive financial analytics and AI knowledge
-                governance remain restricted to the property owner.
-              </p>
-            </div>
-            <Badge variant="gold">Manager Role Active</Badge>
-          </div>
-        </Card>
+        {error && (
+          <ErrorBanner
+            message={error}
+            onRetry={() => void loadSnapshot(hotelId)}
+          />
+        )}
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {MANAGER_SURFACES.map((surface) => {
-            const Icon = surface.icon;
-            return (
-              <Link key={surface.href} href={surface.href} className="group">
-                <Card className="flex h-full flex-col justify-between p-5 transition-all group-hover:border-forest/40 group-hover:shadow-md">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-forest-soft text-forest">
+        {loading ? (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+            <Skeleton className="h-64 w-full" />
+          </div>
+        ) : (
+          <>
+            {/* Compact Operational Counters */}
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Card className="p-4">
+                <p className="text-xs font-medium text-ink-muted">
+                  Due Arrivals / Departures
+                </p>
+                <p className="mt-1.5 text-2xl font-semibold text-ink">
+                  {summary.arrivals.length} / {summary.departures.length}
+                </p>
+                <Link
+                  href="/staff/reservations"
+                  className="mt-1 inline-block text-xs font-medium text-forest hover:underline"
+                >
+                  Manage desk →
+                </Link>
+              </Card>
+
+              <Card className="p-4">
+                <p className="text-xs font-medium text-ink-muted">
+                  Room Readiness
+                </p>
+                <p className="mt-1.5 text-2xl font-semibold text-ink">
+                  {summary.readyRooms}{" "}
+                  <span className="text-sm font-normal text-ink-muted">
+                    ready · {summary.dirtyRooms} dirty
+                  </span>
+                </p>
+                <Link
+                  href="/owner/rooms"
+                  className="mt-1 inline-block text-xs font-medium text-forest hover:underline"
+                >
+                  Update rooms →
+                </Link>
+              </Card>
+
+              <Card className="p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-ink-muted">
+                    Department Queue
+                  </p>
+                  {summary.overdueTasks.length > 0 && (
+                    <Badge variant="danger">
+                      {summary.overdueTasks.length} overdue
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-1.5 text-2xl font-semibold text-ink">
+                  {summary.openTasks.length} open
+                </p>
+                <p className="mt-1 text-xs text-ink-muted">
+                  HK {summary.hkOpen} · Maint {summary.maintOpen}
+                </p>
+              </Card>
+
+              <Card className="p-4">
+                <p className="text-xs font-medium text-ink-muted">
+                  Stock &amp; Alerts
+                </p>
+                <p className="mt-1.5 text-2xl font-semibold text-amber-800">
+                  {summary.lowStock.length} low stock
+                </p>
+                <Link
+                  href="/owner/inventory"
+                  className="mt-1 inline-block text-xs font-medium text-forest hover:underline"
+                >
+                  Inspect pantry →
+                </Link>
+              </Card>
+            </section>
+
+            {/* Actionable Operational Queues */}
+            <section className="grid gap-6 lg:grid-cols-2">
+              <Card className="p-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <IconAlertTriangle className="h-4 w-4 text-amber-700" />
+                    <h2 className="text-base font-semibold text-ink">
+                      Pending &amp; Overdue Tasks
+                    </h2>
+                  </div>
+                  <Link
+                    href="/staff/tasks"
+                    className="text-xs font-semibold text-forest hover:underline"
+                  >
+                    Full task board →
+                  </Link>
+                </div>
+
+                {summary.openTasks.length === 0 ? (
+                  <div className="mt-4">
+                    <EmptyState
+                      title="All department tasks completed"
+                      description="No open housekeeping or maintenance requests right now."
+                    />
+                  </div>
+                ) : (
+                  <ul className="mt-4 divide-y divide-border-warm text-sm">
+                    {summary.openTasks.slice(0, 6).map((task) => {
+                      const isOverdue =
+                        new Date(task.due_at).getTime() < Date.now();
+                      return (
+                        <li
+                          key={task.id}
+                          className="flex flex-wrap items-center justify-between gap-2 py-3"
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-ink">
+                                Room {task.room_number}
+                              </span>
+                              <Badge variant="neutral">{task.department}</Badge>
+                              {isOverdue && (
+                                <Badge variant="danger">Overdue</Badge>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                              {task.title}
+                            </p>
+                          </div>
+                          {task.status === "pending" ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => handleQuickAssign(task.id)}
+                            >
+                              Auto-assign
+                            </Button>
+                          ) : (
+                            <Badge variant="forest">{task.status}</Badge>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </Card>
+
+              <Card className="p-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <IconCalendar className="h-4 w-4 text-forest" />
+                    <h2 className="text-base font-semibold text-ink">
+                      Arrivals &amp; Checked-In Guests
+                    </h2>
+                  </div>
+                  <Link
+                    href="/staff/reservations"
+                    className="text-xs font-semibold text-forest hover:underline"
+                  >
+                    Reception calendar →
+                  </Link>
+                </div>
+
+                {reservations.length === 0 ? (
+                  <div className="mt-4">
+                    <EmptyState
+                      title="No reservations scheduled"
+                      description="Confirmed bookings will appear here for check-in and assignment."
+                    />
+                  </div>
+                ) : (
+                  <ul className="mt-4 divide-y divide-border-warm text-sm">
+                    {reservations.slice(0, 6).map((r) => (
+                      <li
+                        key={r.id}
+                        className="flex items-center justify-between gap-3 py-3"
+                      >
+                        <div>
+                          <p className="font-medium text-ink">
+                            {r.guest_name} · Room {r.room_number}
+                          </p>
+                          <p className="text-xs text-ink-muted">
+                            {r.booking_reference} · {r.arrival_date} →{" "}
+                            {r.departure_date}
+                          </p>
+                        </div>
+                        <Badge
+                          variant={
+                            r.status === "checked_in"
+                              ? "success"
+                              : r.status === "confirmed"
+                                ? "gold"
+                                : "neutral"
+                          }
+                        >
+                          {r.status}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </section>
+
+            {/* Quick Department Launchers + Recent Alerts */}
+            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {[
+                { label: "Reservations", href: "/staff/reservations", icon: IconCalendar },
+                { label: "Rooms", href: "/owner/rooms", icon: IconBed },
+                { label: "Staff Tasks", href: "/staff/tasks", icon: IconClipboardList },
+                { label: "Kitchen Queue", href: "/staff/kitchen", icon: IconUtensils },
+                { label: "Low Stock", href: "/owner/inventory", icon: IconPackage },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link key={item.href} href={item.href}>
+                    <Card className="flex items-center gap-3 p-4 transition-colors hover:border-forest/40">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-forest-soft text-forest">
                         <Icon className="h-4 w-4" />
                       </span>
-                      <Badge variant="neutral">{surface.badge}</Badge>
-                    </div>
-                    <h3 className="mt-4 text-base font-semibold text-ink group-hover:text-forest">
-                      {surface.title}
-                    </h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">
-                      {surface.description}
-                    </p>
+                      <span className="text-sm font-medium text-ink">
+                        {item.label}
+                      </span>
+                    </Card>
+                  </Link>
+                );
+              })}
+            </section>
+
+            {notifications.length > 0 && (
+              <Card className="p-5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <IconBell className="h-4 w-4 text-forest" />
+                    <h2 className="text-sm font-semibold text-ink">
+                      Recent Operational Alerts
+                    </h2>
                   </div>
-                  <span className="mt-4 text-xs font-semibold text-forest">
-                    Open workspace →
-                  </span>
-                </Card>
-              </Link>
-            );
-          })}
-        </div>
+                  <Link
+                    href="/owner/automation"
+                    className="text-xs font-medium text-forest hover:underline"
+                  >
+                    View all →
+                  </Link>
+                </div>
+                <ul className="mt-3 divide-y divide-border-warm text-xs">
+                  {notifications.slice(0, 4).map((n) => (
+                    <li
+                      key={n.id}
+                      className="flex justify-between gap-2 py-2 text-ink-muted"
+                    >
+                      <span className="font-medium text-ink">{n.subject}</span>
+                      <span>{new Date(n.created_at).toLocaleString()}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+          </>
+        )}
       </div>
     </AuthenticatedShell>
   );

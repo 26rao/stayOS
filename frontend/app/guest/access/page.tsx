@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 
+import { IconBed, IconShield } from "@/components/ui/icons";
+import { Badge, Button, Card, ErrorBanner } from "@/components/ui/primitives";
 import { apiFetch, guestFetch, setCsrfToken, setGuestToken } from "@/lib/api";
 
 interface RoomAccessInfo {
@@ -76,61 +78,66 @@ function GuestAccessForm() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
-      <Link
-        href="/"
-        className="text-sm font-medium text-slate-600 hover:text-slate-900"
-      >
-        ← StayOS Home
-      </Link>
-      <h1 className="mt-4 text-2xl font-semibold tracking-tight">
-        Guest Room Access
-      </h1>
-      <p className="mt-1 text-sm text-slate-600">
-        {roomInfo
-          ? `${roomInfo.hotel_name} · Room ${roomInfo.room_number}`
-          : "Enter the check-in access credential issued by reception."}
-      </p>
-
-      <form
-        onSubmit={handleSubmit}
-        className="mt-6 space-y-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
-      >
-        <div>
-          <label
-            htmlFor="guest-credential"
-            className="block text-sm font-medium text-slate-700"
-          >
-            Stay credential
-          </label>
-          <input
-            id="guest-credential"
-            type="password"
-            required
-            value={credential}
-            onChange={(e) => setCredential(e.target.value)}
-            placeholder="Paste credential from reception"
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
-          />
+    <main className="flex min-h-screen flex-col justify-center bg-ivory px-5 py-12 text-ink">
+      <div className="mx-auto w-full max-w-md">
+        <div className="mb-6 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-forest text-sm font-semibold text-white">
+              S
+            </span>
+            <span className="text-sm font-semibold text-ink">StayOS</span>
+          </Link>
+          <Link href="/" className="text-xs font-medium text-ink-muted hover:text-ink">
+            ← Home
+          </Link>
         </div>
 
-        {error && (
-          <p
-            role="alert"
-            className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700"
-          >
-            {error}
-          </p>
-        )}
+        <Card className="overflow-hidden">
+          <div className="bg-forest px-6 py-6 text-white">
+            <Badge variant="gold">QR Room Key Access</Badge>
+            <h1 className="mt-3 text-xl font-semibold tracking-tight">
+              {roomInfo ? roomInfo.hotel_name : "Guest Room Access"}
+            </h1>
+            <p className="mt-1 flex items-center gap-2 text-sm text-white/80">
+              <IconBed className="h-4 w-4 text-gold" />
+              {roomInfo
+                ? `Room ${roomInfo.room_number} · Private Stay Portal`
+                : "Enter the check-in stay credential issued by reception."}
+            </p>
+          </div>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-        >
-          {loading ? "Verifying..." : "Unlock guest portal"}
-        </button>
-      </form>
+          <form onSubmit={handleSubmit} className="space-y-4 p-6">
+            <div>
+              <label
+                htmlFor="guest-credential"
+                className="block text-sm font-medium text-ink"
+              >
+                Stay credential
+              </label>
+              <input
+                id="guest-credential"
+                type="password"
+                required
+                value={credential}
+                onChange={(e) => setCredential(e.target.value)}
+                placeholder="Enter your stay access code"
+                className="mt-1.5 h-11 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm focus:border-forest focus:outline-none"
+              />
+            </div>
+
+            {error && <ErrorBanner message={error} />}
+
+            <Button type="submit" disabled={loading} className="h-11 w-full">
+              {loading ? "Verifying key..." : "Unlock guest portal"}
+            </Button>
+
+            <p className="flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
+              <IconShield className="h-3.5 w-3.5 text-forest" />
+              Scoped strictly to your active stay and room
+            </p>
+          </form>
+        </Card>
+      </div>
     </main>
   );
 }
@@ -139,7 +146,7 @@ export default function GuestAccessPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-md px-6 py-12 text-sm text-slate-500">
+        <main className="mx-auto flex min-h-screen max-w-md items-center justify-center px-6 py-12 text-sm text-ink-muted">
           Loading guest access...
         </main>
       }

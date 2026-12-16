@@ -13,7 +13,7 @@ from alembic.config import Config
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings, get_settings
@@ -337,6 +337,13 @@ def test_concurrent_overlapping_bookings_with_independent_db_connections(
             except IntegrityError:
                 session.rollback()
                 return "excluded"
+            except OperationalError as exc:
+                # Two raw concurrent GiST exclusion-constraint inserts without Room FOR UPDATE
+                # can trigger PostgreSQL 40P01 (DeadlockDetected) alongside 23P01 (ExclusionViolation).
+                if getattr(exc.orig, "sqlstate", None) == "40P01":
+                    session.rollback()
+                    return "excluded"
+                raise
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         db_outcomes = list(pool.map(raw_insert_worker, [1, 2]))

@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useCallback, useEffect, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import {
-  ApiError,
-  apiFetch,
-  clearStoredToken,
-  getStoredToken,
-} from "@/lib/api";
+  Badge,
+  Button,
+  Card,
+  ErrorBanner,
+  Skeleton,
+} from "@/components/ui/primitives";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface InvoiceLine {
   id: string;
@@ -29,8 +32,8 @@ interface Payment {
 
 interface Invoice {
   id: string;
-  hotel_id: string;
   stay_id: string;
+  hotel_id: string;
   guest_name: string;
   room_number: string;
   booking_reference: string;
@@ -45,59 +48,44 @@ interface Invoice {
 function BillingCheckoutView() {
   const params = useParams<{ stayId: string }>();
   const searchParams = useSearchParams();
-  const router = useRouter();
-
+  const { activeMembership, activeRole } = useAuth();
   const stayId = params?.stayId ?? "";
-  const hotelId = searchParams.get("hotel") ?? "";
+  const hotelId =
+    searchParams.get("hotel") || activeMembership?.hotel_id || "";
 
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [payAmountRupees, setPayAmountRupees] = useState("");
   const [payRef, setPayRef] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
+  const [loading, setLoading] = useState(true);
   const [checkedOutMsg, setCheckedOutMsg] = useState<string | null>(null);
   const [feedbackToken, setFeedbackToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadInvoice = useCallback(async () => {
     if (!hotelId || !stayId) return;
-    const inv = await apiFetch<Invoice>(
-      `/api/v1/hotels/${hotelId}/stays/${stayId}/invoice`,
-    );
-    setInvoice(inv);
-    setPayAmountRupees((inv.balance_due_paise / 100).toFixed(0));
+    setLoading(true);
+    setError(null);
+    try {
+      const inv = await apiFetch<Invoice>(
+        `/api/v1/hotels/${hotelId}/stays/${stayId}/invoice`,
+      );
+      setInvoice(inv);
+      setPayAmountRupees((inv.balance_due_paise / 100).toFixed(0));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load invoice");
+    } finally {
+      setLoading(false);
+    }
   }, [hotelId, stayId]);
 
   useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
     if (!hotelId || !stayId) {
       setLoading(false);
-      setError("Missing hotel or stay identifier.");
       return;
     }
-
-    let cancelled = false;
-    setLoading(true);
-    loadInvoice()
-      .catch((err) => {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          clearStoredToken();
-          router.replace("/login");
-          return;
-        }
-        setError(err instanceof Error ? err.message : "Failed to load invoice");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [hotelId, loadInvoice, router, stayId]);
+    void loadInvoice();
+  }, [hotelId, loadInvoice, stayId]);
 
   async function handleFinalize() {
     if (!hotelId || !stayId) return;
@@ -167,181 +155,205 @@ function BillingCheckoutView() {
 
   return (
     <AuthenticatedShell
-      title="Billing & Check-Out"
-      subtitle="Folio review, invoice finalization, payment recording, and guest check-out."
+      title="Guest Folio & Check-Out"
+      subtitle="Finalize charges, record payments, complete check-out, and generate post-stay feedback."
       allowedRoles={["owner", "manager", "reception"]}
-    >
-      <div className="space-y-6">
-
-      {error && (
-        <p
-          role="alert"
-          className="rounded-md bg-red-50 px-4 py-2.5 text-sm text-red-700"
+      actions={
+        <Link
+          href="/staff/reservations"
+          className="inline-flex h-8 items-center rounded-lg border border-border-warm bg-surface px-3 text-xs font-medium text-ink hover:bg-ivory"
         >
-          {error}
-        </p>
-      )}
+          ← Reservations
+        </Link>
+      }
+    >
+      <div className="mx-auto max-w-3xl space-y-6">
+        {error && <ErrorBanner message={error} onRetry={() => void loadInvoice()} />}
 
-      {checkedOutMsg && (
-        <div className="space-y-1 rounded-md bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900">
-          <p>{checkedOutMsg}</p>
-          {feedbackToken && (
-            <p className="text-xs">
-              Post-checkout feedback link:{" "}
-              <Link
-                href={`/feedback?token=${encodeURIComponent(feedbackToken)}`}
-                className="underline"
-              >
-                Open feedback form
-              </Link>
-            </p>
-          )}
-        </div>
-      )}
-
-      {loading ? (
-        <p className="text-sm text-slate-500">Loading invoice...</p>
-      ) : invoice ? (
-        <>
-          <section className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
-            <div className="flex flex-wrap justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold">
-                  {invoice.guest_name} · Room {invoice.room_number}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Ref {invoice.booking_reference}
-                </p>
-              </div>
-              <span className="rounded bg-slate-100 px-2.5 py-1 text-xs font-semibold uppercase">
-                {invoice.status}
-              </span>
-            </div>
-
-            <ul className="mt-4 divide-y divide-slate-200">
-              {invoice.lines.map((line) => (
-                <li key={line.id} className="flex justify-between py-2">
-                  <span>{line.description}</span>
-                  <span>₹{(line.amount_paise / 100).toFixed(0)}</span>
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-3 flex justify-between border-t border-slate-200 pt-3 font-semibold">
-              <span>Total: ₹{(invoice.total_paise / 100).toFixed(0)}</span>
-              <span>Paid: ₹{(invoice.paid_paise / 100).toFixed(0)}</span>
-              <span>
-                Balance: ₹{(invoice.balance_due_paise / 100).toFixed(0)}
-              </span>
-            </div>
-
-            {invoice.status === "draft" && (
-              <button
-                type="button"
-                onClick={handleFinalize}
-                className="mt-4 rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-              >
-                Finalize invoice
-              </button>
+        {checkedOutMsg && (
+          <Card className="border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950">
+            <Badge variant="success">Checked Out</Badge>
+            <p className="mt-2 font-medium">{checkedOutMsg}</p>
+            {feedbackToken && (
+              <p className="mt-2 text-xs">
+                Post-checkout feedback link:{" "}
+                <Link
+                  href={`/feedback?token=${encodeURIComponent(feedbackToken)}`}
+                  className="font-semibold text-forest underline"
+                >
+                  Open feedback link
+                </Link>
+              </p>
             )}
-          </section>
+          </Card>
+        )}
 
-          {invoice.status === "finalized" && invoice.balance_due_paise > 0 && (
-            <form
-              onSubmit={handleRecordPayment}
-              className="grid gap-3 rounded-lg border border-slate-200 bg-white p-5 sm:grid-cols-3 sm:items-end"
-            >
-              <div>
-                <label
-                  htmlFor="pay-amount"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Amount (INR)
-                </label>
-                <input
-                  id="pay-amount"
-                  type="number"
-                  min="1"
-                  required
-                  value={payAmountRupees}
-                  onChange={(e) => setPayAmountRupees(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="pay-ref"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Demo receipt reference
-                </label>
-                <input
-                  id="pay-ref"
-                  type="text"
-                  placeholder="e.g. CASH-001"
-                  value={payRef}
-                  onChange={(e) => setPayRef(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-              >
-                Record demo payment
-              </button>
-            </form>
-          )}
-
-          {invoice.payments.length > 0 && (
-            <section className="rounded-lg border border-slate-200 bg-white p-5 text-sm">
-              <h2 className="font-semibold">Recorded Payments</h2>
-              <ul className="mt-2 divide-y divide-slate-200">
-                {invoice.payments.map((p) => (
-                  <li key={p.id} className="flex justify-between py-2">
-                    <span>
-                      {p.provider} ({p.provider_reference})
+        {loading ? (
+          <Skeleton className="h-64 w-full" />
+        ) : invoice ? (
+          <>
+            <Card className="p-6 text-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-ink">
+                    {invoice.guest_name} · Room {invoice.room_number}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Booking Ref{" "}
+                    <span className="font-mono text-ink">
+                      {invoice.booking_reference}
                     </span>
-                    <span>
-                      ₹{(p.amount_paise / 100).toFixed(0)} · {p.status}
+                  </p>
+                </div>
+                <Badge
+                  variant={
+                    invoice.status === "paid"
+                      ? "success"
+                      : invoice.status === "finalized"
+                        ? "gold"
+                        : "neutral"
+                  }
+                >
+                  {invoice.status}
+                </Badge>
+              </div>
+
+              <ul className="mt-5 divide-y divide-border-warm">
+                {invoice.lines.map((line) => (
+                  <li key={line.id} className="flex justify-between py-2.5">
+                    <span className="text-ink-muted">{line.description}</span>
+                    <span className="font-medium text-ink">
+                      ₹{(line.amount_paise / 100).toFixed(0)}
                     </span>
                   </li>
                 ))}
               </ul>
-            </section>
-          )}
 
-          {!checkedOutMsg && invoice.status !== "draft" && (
-            <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-5 text-sm">
-              <button
-                type="button"
-                onClick={() => handleCheckOut(false)}
-                className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600"
-              >
-                Complete check-out
-              </button>
-              {invoice.balance_due_paise > 0 && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
-                  <input
-                    type="text"
-                    placeholder="Owner override reason (if unpaid)"
-                    value={overrideReason}
-                    onChange={(e) => setOverrideReason(e.target.value)}
-                    className="flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleCheckOut(true)}
-                    className="rounded-md border border-amber-500 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50"
-                  >
-                    Owner override check-out
-                  </button>
+              <div className="mt-4 grid grid-cols-3 gap-3 border-t border-border-warm pt-4 text-xs sm:text-sm">
+                <div>
+                  <span className="block text-ink-muted">Total</span>
+                  <span className="font-semibold text-ink">
+                    ₹{(invoice.total_paise / 100).toFixed(0)}
+                  </span>
                 </div>
+                <div>
+                  <span className="block text-ink-muted">Paid</span>
+                  <span className="font-semibold text-emerald-800">
+                    ₹{(invoice.paid_paise / 100).toFixed(0)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-ink-muted">Balance Due</span>
+                  <span className="font-semibold text-ink">
+                    ₹{(invoice.balance_due_paise / 100).toFixed(0)}
+                  </span>
+                </div>
+              </div>
+
+              {invoice.status === "draft" && (
+                <Button type="button" onClick={handleFinalize} className="mt-5">
+                  Finalize invoice
+                </Button>
               )}
-            </section>
-          )}
-        </>
-      ) : null}
+            </Card>
+
+            {invoice.status === "finalized" && invoice.balance_due_paise > 0 && (
+              <Card className="p-5">
+                <h3 className="text-sm font-semibold text-ink">
+                  Record Payment
+                </h3>
+                <form
+                  onSubmit={handleRecordPayment}
+                  className="mt-3 grid gap-3 sm:grid-cols-3 sm:items-end"
+                >
+                  <div>
+                    <label
+                      htmlFor="pay-amount"
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      Amount (INR)
+                    </label>
+                    <input
+                      id="pay-amount"
+                      type="number"
+                      min="1"
+                      required
+                      value={payAmountRupees}
+                      onChange={(e) => setPayAmountRupees(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="pay-ref"
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      Receipt reference
+                    </label>
+                    <input
+                      id="pay-ref"
+                      type="text"
+                      placeholder="e.g. CASH-001"
+                      value={payRef}
+                      onChange={(e) => setPayRef(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm"
+                    />
+                  </div>
+                  <Button type="submit">Record demo payment</Button>
+                </form>
+              </Card>
+            )}
+
+            {invoice.payments.length > 0 && (
+              <Card className="p-5 text-sm">
+                <h3 className="font-semibold text-ink">Recorded Payments</h3>
+                <ul className="mt-3 divide-y divide-border-warm">
+                  {invoice.payments.map((p) => (
+                    <li key={p.id} className="flex justify-between py-2">
+                      <span className="text-ink-muted">
+                        {p.provider} ({p.provider_reference})
+                      </span>
+                      <span className="font-medium text-ink">
+                        ₹{(p.amount_paise / 100).toFixed(0)} · {p.status}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+
+            {!checkedOutMsg && invoice.status !== "draft" && (
+              <Card className="space-y-4 p-5 text-sm">
+                <Button
+                  type="button"
+                  onClick={() => handleCheckOut(false)}
+                >
+                  Complete check-out
+                </Button>
+                {invoice.balance_due_paise > 0 && activeRole === "owner" && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border-warm pt-4">
+                    <input
+                      type="text"
+                      placeholder="Owner override reason (required for unpaid check-out)"
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      className="h-9 flex-1 rounded-lg border border-border-warm bg-surface px-3 text-sm"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => handleCheckOut(true)}
+                      className="border-amber-400 text-amber-900 hover:bg-amber-50"
+                    >
+                      Owner override check-out
+                    </Button>
+                  </div>
+                )}
+              </Card>
+            )}
+          </>
+        ) : null}
       </div>
     </AuthenticatedShell>
   );
@@ -351,7 +363,7 @@ export default function StaffBillingPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-3xl px-6 py-10 text-sm text-slate-500">
+        <main className="mx-auto max-w-3xl px-6 py-10 text-sm text-ink-muted">
           Loading billing...
         </main>
       }

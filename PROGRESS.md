@@ -321,3 +321,42 @@ Next task: None (MVP T01–T16 complete; ready for pilot review & hosted deploym
   - `secret_scan.py`: `0` exposed secrets across tracked files.
   - Backend: `test_manager_role.py` (`2/2`), `test_deploy_t16.py` (`1/1`), `test_free_deployment.py` (`3/3`), `test_health.py` (`6/6`) passed in the combined run (`task-2847`), and `test_hardening_t15.py` passed (`2/2` in `78.62s` on re-run after a transient exclusion-constraint deadlock).
   - Frontend: `npm run typecheck`, `npm run build` (`16/16` routes), and Playwright `npx playwright test` (`4 passed in 21.3s` across `core-journey.spec.ts` and `auth-and-roles.spec.ts`).
+
+### Redesign Phase 2 — Customer Experience & PostgreSQL Deadlock Fix
+- Date: 2026-12-15
+- Scope:
+  - **PostgreSQL Deadlock Root-Cause Fix:** Added row-level locking (`.with_for_update(of=Room)`) when selecting the target room inside `create_public_reservation` (`backend/app/modules/reservations/service.py`), serializing concurrent booking attempts for the same room cleanly before overlap checks and `INSERT` so concurrent GiST exclusion constraint (`ex_reservations_no_overlap`) checks never deadlock (`test_reservations_t04.py` + `test_hardening_t15.py`: `4 passed in 142.34s`).
+  - **Public Landing Page (`/`):** Rebuilt `frontend/app/page.tsx` with hospitality branding, `"Intelligent hospitality. Automated operations."` hero, `"Book a Stay"` and `"Staff & Owner Sign In"` CTAs, capability overview, workflow preview, and footer; removed all raw internal operational module links from `/`.
+  - **Public Booking (`/booking/[slug]`):** Displays resolved hotel name (`availability.hotel_name`), auto-loads initial availability, adds room amenity summaries, capacity badges, sticky booking summary, confirmation card, retryable `ErrorBanner`, and conversational booking assistant.
+  - **Guest Portal & AI Concierge (`/guest/access`, `/guest`):** Redesigned mobile-first guest experience with sticky room welcome bar, quick service cards, mobile bottom navigation bar, Dining/Requests/Orders/Invoice cards, and a hospitality AI Concierge chat with suggested prompts, grounded citations, human-friendly action status pills, and explicit confirmation cards for paid actions.
+- Verification:
+  - `npm run typecheck`, `npm run build` (`16/16` routes), and Playwright (`core-journey.spec.ts` + `auth-and-roles.spec.ts`): **`4 passed in 39.1s`**.
+
+### Redesign Phase 3 — Owner Experience
+- Date: 2026-12-15
+- Scope:
+  - **Executive Overview (`/owner/analytics`):** Replaced CRUD-heavy layout with insights-first KPI cards (Recognized Revenue, Occupancy Rate, ADR & RevPAR, Guest Satisfaction & Task SLA), date-range quick presets (`7/14/30 Days`) + custom filter, real backend Revenue Mix & Capacity/Execution progress visualizations, Low-Stock Operational Alerts, Recent Guest Feedback, and collapsible AI Governance/Evaluation traces.
+  - **Owner Operational Views (`/owner/rooms`, `/owner/inventory`, `/owner/automation`, `/owner/knowledge`):** Rebuilt with consistent hospitality design tokens, readiness/low-stock/channel filters, inventory search, document version badges, `Skeleton` loaders, `EmptyState`, and retryable `ErrorBanner`s (`manager` granted room readiness controls and read-only inventory/alerts).
+- Verification:
+  - `npm run typecheck`, `npm run build` (`16/16` routes), and Playwright (`4 passed in 26.0s`).
+
+### Redesign Phase 4 — Manager & Staff Experience
+- Date: 2026-12-15
+- Scope:
+  - **Manager Operations Hub (`/manager`):** Built live shift hub pulling authorized `/reservations`, `/rooms`, `/tasks`, `/inventory`, and `/notifications` over WebSockets: displays due arrivals/departures, room readiness counts, open & overdue department workload, low-stock alerts, one-click task auto-assignment, and direct department queue links.
+  - **Reception (`/staff/reservations` & `/staff/billing/[stayId]`):** Added shift summary strip, status filter tabs, guest/ref/room search, guest key & room QR presentation cards, itemized folio layout, payment ledger, and owner-only `settlement_override` visibility.
+  - **Culinary (`/staff/kitchen`) & Housekeeping/Maintenance (`/staff/tasks`):** Added queue counters, status filters, live search, overdue SLA badges, role-tailored department titles (`Housekeeping Queue`, `Maintenance Queue`), room-readiness quick links, and one-tap task/order transitions.
+- Verification:
+  - `npm run typecheck`, `npm run build` (`16/16` routes), and Playwright (`7 passed in 16.9s` together with Phase 5 responsive/role assertions).
+
+### Redesign Phase 5 — Final Verification
+- Date: 2026-12-16
+- Branch: `feat/role-based-ux-redesign` (kept off `main` until final user merge/release)
+- Scope:
+  - Added multi-viewport responsive, accessibility, and role-restriction Playwright specs (`frontend/tests/roles-and-responsive.spec.ts`) across desktop (`1280x800`), tablet (`768x1024`), and mobile (`390x844`), and captured screenshots under `docs/screenshots/` (`owner-overview-desktop.png`, `manager-hub-tablet.png`, `landing-mobile.png`, `booking-mobile.png`).
+  - Verified PostgreSQL concurrency deadlock resolution in `backend/app/modules/reservations/service.py` (`.with_for_update(of=Room)`), hardened raw GiST concurrency test assertion in `backend/tests/test_reservations_t04.py` (`40P01`/`23P01` when intentionally bypassing `Room` row locking while keeping `service_worker` strict with zero deadlocks), and pinned clock window in `backend/tests/test_hardening_t15.py` against UTC minute-rollover flakes.
+- Verification:
+  - `backend/scripts/secret_scan.py`: passed (`0` exposed secrets across tracked files).
+  - Frontend: `npm run typecheck` (`0` errors), `npm run build` (`16/16` routes), and `npx playwright test` (**`7 passed in 16.9s`**).
+  - Backend: `tests/test_stays_t05.py` (**`3 passed in 80.10s`**) and `tests/test_reservations_t04.py tests/test_hardening_t15.py` (**`4 passed in 120.03s`**) passed cleanly after final test edits; prior combined suite (`task-2990`) passed `28/29` across T03–T16 suites with the sole `test_stays_t05` DNS glitch now verified green.
+- Remaining manual step before merging `feat/role-based-ux-redesign` -> `main`: Configure `CORS_ORIGINS=https://stay-os-eight.vercel.app` and `FRONTEND_BASE_URL=https://stay-os-eight.vercel.app` in Render environment settings so live Vercel preview/production requests pass CORS preflight.

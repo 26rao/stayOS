@@ -3,11 +3,17 @@ import { expect, test } from "@playwright/test";
 test("core StayOS user journey and generic login error hardening", async ({
   page,
 }) => {
-  // 1. Home page navigation links
+  // 1. Public hospitality landing page (no internal operational route buttons)
   await page.goto("/");
-  await expect(page.getByText("Hotel operations platform")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Public Booking" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Guest Portal" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Intelligent hospitality. Automated operations." }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Book a Stay" }).first()).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Staff & Owner Sign In" }).first(),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Kitchen Queue" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Owner Analytics" })).toHaveCount(0);
 
   // 2. Public booking search -> confirm reservation -> booking assistant
   await page.route("**/api/v1/public/banyan-courtyard-demo/availability**", async (route) => {

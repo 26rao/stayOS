@@ -1,26 +1,21 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
+import { IconBed } from "@/components/ui/icons";
 import {
-  ApiError,
-  apiFetch,
-  clearStoredToken,
-  getStoredToken,
-} from "@/lib/api";
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  Skeleton,
+} from "@/components/ui/primitives";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 type RoomStatus = "ready" | "dirty" | "out_of_service";
-
-interface Hotel {
-  id: string;
-  name: string;
-  slug: string;
-  role: string;
-  currency: string;
-}
 
 interface RoomType {
   id: string;
@@ -40,12 +35,24 @@ interface Room {
   operational_status: RoomStatus;
 }
 
+function statusBadgeVariant(
+  status: RoomStatus,
+): "success" | "warning" | "danger" {
+  switch (status) {
+    case "ready":
+      return "success";
+    case "dirty":
+      return "warning";
+    case "out_of_service":
+      return "danger";
+  }
+}
+
 export default function OwnerRoomsPage() {
-  const router = useRouter();
-  const [hotels, setHotels] = useState<Hotel[]>([]);
-  const [selectedHotelId, setSelectedHotelId] = useState<string>("");
+  const { activeMembership, activeRole } = useAuth();
   const [roomTypes, setRoomTypes] = useState<RoomType[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [statusFilter, setStatusFilter] = useState<"" | RoomStatus>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,91 +61,58 @@ export default function OwnerRoomsPage() {
   const [newStatus, setNewStatus] = useState<RoomStatus>("ready");
   const [submitting, setSubmitting] = useState(false);
 
-  const selectedHotel = hotels.find((h) => h.id === selectedHotelId) ?? null;
+  const hotelId = activeMembership?.hotel_id ?? "";
+  const canUpdateStatus =
+    activeRole !== null &&
+    ["owner", "manager", "reception", "housekeeping"].includes(activeRole);
 
-  const loadHotelData = useCallback(async (hotelId: string) => {
-    const [rtRes, roomsRes] = await Promise.all([
-      apiFetch<{ items: RoomType[] }>(
-        `/api/v1/hotels/${hotelId}/room-types?limit=100`,
-      ),
-      apiFetch<{ items: Room[] }>(`/api/v1/hotels/${hotelId}/rooms?limit=100`),
-    ]);
-    setRoomTypes(rtRes.items);
-    setRooms(roomsRes.items);
-    if (rtRes.items.length > 0) {
-      setNewTypeId((prev) => prev || rtRes.items[0].id);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!getStoredToken()) {
-      router.replace("/login");
-      return;
-    }
-
-    let cancelled = false;
-    async function init() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await apiFetch<{ items: Hotel[] }>("/api/v1/hotels?limit=50");
-        if (cancelled) return;
-        setHotels(res.items);
-        if (res.items.length > 0) {
-          const firstId = res.items[0].id;
-          setSelectedHotelId(firstId);
-          await loadHotelData(firstId);
-        }
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
-          clearStoredToken();
-          router.replace("/login");
-          return;
-        }
-        setError(err instanceof Error ? err.message : "Failed to load hotels");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    init();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadHotelData, router]);
-
-  async function handleHotelChange(hotelId: string) {
-    setSelectedHotelId(hotelId);
-    setNewTypeId("");
-    setError(null);
+  const loadHotelData = useCallback(async (targetHotelId: string) => {
+    if (!targetHotelId) return;
     setLoading(true);
+    setError(null);
     try {
-      await loadHotelData(hotelId);
+      const [rtRes, roomsRes] = await Promise.all([
+        apiFetch<{ items: RoomType[] }>(
+          `/api/v1/hotels/${targetHotelId}/room-types?limit=100`,
+        ),
+        apiFetch<{ items: Room[] }>(
+          `/api/v1/hotels/${targetHotelId}/rooms?limit=100`,
+        ),
+      ]);
+      setRoomTypes(rtRes.items);
+      setRooms(roomsRes.items);
+      if (rtRes.items.length > 0) {
+        setNewTypeId((prev) => prev || rtRes.items[0].id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load rooms");
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!hotelId) {
+      setLoading(false);
+      return;
+    }
+    void loadHotelData(hotelId);
+  }, [hotelId, loadHotelData]);
 
   async function handleCreateRoom(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!selectedHotelId || !newTypeId) return;
+    if (!hotelId || !newTypeId) return;
     setSubmitting(true);
     setError(null);
     try {
-      const created = await apiFetch<Room>(
-        `/api/v1/hotels/${selectedHotelId}/rooms`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            type_id: newTypeId,
-            number: newNumber.trim(),
-            operational_status: newStatus,
-          }),
-        },
-      );
+      const created = await apiFetch<Room>(`/api/v1/hotels/${hotelId}/rooms`, {
+        method: "POST",
+        body: JSON.stringify({
+          type_id: newTypeId,
+          number: newNumber.trim(),
+          operational_status: newStatus,
+        }),
+      });
       setRooms((prev) =>
         [...prev, created].sort((a, b) => a.number.localeCompare(b.number)),
       );
@@ -151,11 +125,11 @@ export default function OwnerRoomsPage() {
   }
 
   async function handleStatusChange(roomId: string, status: RoomStatus) {
-    if (!selectedHotelId) return;
+    if (!hotelId) return;
     setError(null);
     try {
       const updated = await apiFetch<Room>(
-        `/api/v1/hotels/${selectedHotelId}/rooms/${roomId}`,
+        `/api/v1/hotels/${hotelId}/rooms/${roomId}`,
         {
           method: "PATCH",
           body: JSON.stringify({ operational_status: status }),
@@ -167,64 +141,72 @@ export default function OwnerRoomsPage() {
     }
   }
 
-  function handleSignOut() {
-    clearStoredToken();
-    router.push("/login");
-  }
+  const counts = useMemo(
+    () => ({
+      total: rooms.length,
+      ready: rooms.filter((r) => r.operational_status === "ready").length,
+      dirty: rooms.filter((r) => r.operational_status === "dirty").length,
+      oos: rooms.filter((r) => r.operational_status === "out_of_service").length,
+    }),
+    [rooms],
+  );
+
+  const visibleRooms = statusFilter
+    ? rooms.filter((r) => r.operational_status === statusFilter)
+    : rooms;
 
   return (
     <AuthenticatedShell
       title="Rooms & Readiness"
-      subtitle="Manage room status, housekeeping readiness, and property room types."
+      subtitle="Monitor floor readiness, housekeeping turnover status, and property room inventory."
       allowedRoles={["owner", "manager", "reception", "housekeeping"]}
     >
-      <div>
+      <div className="space-y-6">
+        {error && (
+          <ErrorBanner
+            message={error}
+            onRetry={() => void loadHotelData(hotelId)}
+          />
+        )}
 
-      {error && (
-        <p
-          role="alert"
-          className="mt-4 rounded-md bg-red-50 px-4 py-2.5 text-sm text-red-700"
-        >
-          {error}
-        </p>
-      )}
+        {/* Readiness Summary Cards */}
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Total Rooms</p>
+            <p className="mt-1 text-2xl font-semibold text-ink">{counts.total}</p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Ready for Check-In</p>
+            <p className="mt-1 text-2xl font-semibold text-emerald-800">
+              {counts.ready}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Needs Cleaning</p>
+            <p className="mt-1 text-2xl font-semibold text-amber-800">
+              {counts.dirty}
+            </p>
+          </Card>
+          <Card className="p-4">
+            <p className="text-xs text-ink-muted">Out of Service</p>
+            <p className="mt-1 text-2xl font-semibold text-red-700">
+              {counts.oos}
+            </p>
+          </Card>
+        </section>
 
-      {loading ? (
-        <p className="mt-8 text-sm text-slate-500">Loading hotel rooms...</p>
-      ) : hotels.length === 0 ? (
-        <div className="mt-8 rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-          Your account has no active hotel memberships yet. Ask a hotel owner or
-          administrator to onboard your membership.
-        </div>
-      ) : (
-        <div className="mt-6 space-y-6">
-          <div className="flex flex-wrap items-center gap-3">
-            <label htmlFor="hotel-select" className="text-sm font-medium">
-              Property
-            </label>
-            <select
-              id="hotel-select"
-              value={selectedHotelId}
-              onChange={(e) => handleHotelChange(e.target.value)}
-              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
-            >
-              {hotels.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.name} ({h.role})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {selectedHotel?.role === "owner" && (
+        {/* Owner-Only Room Creation */}
+        {activeRole === "owner" && (
+          <Card className="p-5">
+            <h2 className="text-sm font-semibold text-ink">Add Property Room</h2>
             <form
               onSubmit={handleCreateRoom}
-              className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4 sm:items-end"
+              className="mt-3 grid gap-3 sm:grid-cols-4 sm:items-end"
             >
               <div>
                 <label
                   htmlFor="room-number"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-ink-muted"
                 >
                   Room number
                 </label>
@@ -235,14 +217,14 @@ export default function OwnerRoomsPage() {
                   placeholder="e.g. 207"
                   value={newNumber}
                   onChange={(e) => setNewNumber(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-1.5 text-sm"
+                  className="mt-1 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="room-type"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-ink-muted"
                 >
                   Room type
                 </label>
@@ -250,7 +232,7 @@ export default function OwnerRoomsPage() {
                   id="room-type"
                   value={newTypeId}
                   onChange={(e) => setNewTypeId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                  className="mt-1 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm"
                 >
                   {roomTypes.map((rt) => (
                     <option key={rt.id} value={rt.id}>
@@ -263,7 +245,7 @@ export default function OwnerRoomsPage() {
               <div>
                 <label
                   htmlFor="room-status"
-                  className="block text-xs font-medium text-slate-700"
+                  className="block text-xs font-medium text-ink-muted"
                 >
                   Initial status
                 </label>
@@ -271,7 +253,7 @@ export default function OwnerRoomsPage() {
                   id="room-status"
                   value={newStatus}
                   onChange={(e) => setNewStatus(e.target.value as RoomStatus)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                  className="mt-1 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm"
                 >
                   <option value="ready">ready</option>
                   <option value="dirty">dirty</option>
@@ -279,42 +261,78 @@ export default function OwnerRoomsPage() {
                 </select>
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting || !newTypeId}
-                className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-              >
+              <Button type="submit" disabled={submitting || !newTypeId}>
                 {submitting ? "Adding..." : "Add room"}
-              </button>
+              </Button>
             </form>
-          )}
+          </Card>
+        )}
 
-          {rooms.length === 0 ? (
-            <p className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-600">
-              No rooms configured for this hotel yet.
-            </p>
-          ) : (
-            <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Room</th>
-                    <th className="px-4 py-3">Type</th>
-                    <th className="px-4 py-3">Capacity</th>
-                    <th className="px-4 py-3">Nightly Rate</th>
-                    <th className="px-4 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {rooms.map((room) => (
-                    <tr key={room.id}>
-                      <td className="px-4 py-3 font-medium">{room.number}</td>
-                      <td className="px-4 py-3">{room.room_type_name}</td>
-                      <td className="px-4 py-3">{room.capacity} guests</td>
-                      <td className="px-4 py-3">
-                        ₹{(room.nightly_rate_paise / 100).toFixed(0)}
-                      </td>
-                      <td className="px-4 py-3">
+        {/* Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { value: "", label: "All rooms" },
+              { value: "ready", label: "Ready" },
+              { value: "dirty", label: "Dirty" },
+              { value: "out_of_service", label: "Out of service" },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.label}
+              type="button"
+              onClick={() => setStatusFilter(f.value)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                statusFilter === f.value
+                  ? "bg-forest text-white"
+                  : "border border-border-warm bg-surface text-ink-muted hover:text-ink"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <Skeleton className="h-56 w-full" />
+        ) : visibleRooms.length === 0 ? (
+          <EmptyState
+            icon={<IconBed className="h-5 w-5" />}
+            title="No rooms match this filter"
+            description="Adjust the readiness filter or add rooms as the property owner."
+          />
+        ) : (
+          <Card className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-border-warm bg-ivory/70 text-xs uppercase text-ink-muted">
+                <tr>
+                  <th className="px-4 py-3">Room</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3">Capacity</th>
+                  <th className="px-4 py-3">Nightly Rate</th>
+                  <th className="px-4 py-3">Readiness</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-warm">
+                {visibleRooms.map((room) => (
+                  <tr key={room.id} className="hover:bg-ivory/40">
+                    <td className="px-4 py-3 font-semibold text-ink">
+                      Room {room.number}
+                    </td>
+                    <td className="px-4 py-3 text-ink-muted">
+                      {room.room_type_name}
+                    </td>
+                    <td className="px-4 py-3 text-ink-muted">
+                      {room.capacity} guests
+                    </td>
+                    <td className="px-4 py-3 font-medium text-ink">
+                      ₹{(room.nightly_rate_paise / 100).toFixed(0)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <Badge variant={statusBadgeVariant(room.operational_status)}>
+                          {room.operational_status}
+                        </Badge>
                         <select
                           aria-label={`Status for room ${room.number}`}
                           value={room.operational_status}
@@ -324,26 +342,21 @@ export default function OwnerRoomsPage() {
                               e.target.value as RoomStatus,
                             )
                           }
-                          disabled={
-                            !["owner", "reception", "housekeeping"].includes(
-                              selectedHotel?.role ?? "",
-                            )
-                          }
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                          disabled={!canUpdateStatus}
+                          className="h-8 rounded-lg border border-border-warm bg-surface px-2 text-xs text-ink disabled:opacity-50"
                         >
                           <option value="ready">ready</option>
                           <option value="dirty">dirty</option>
                           <option value="out_of_service">out_of_service</option>
                         </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )}
       </div>
     </AuthenticatedShell>
   );
