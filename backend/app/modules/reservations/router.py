@@ -71,7 +71,7 @@ def get_reservations(
     ),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    ctx: HotelContext = Depends(require_hotel_membership()),
+    ctx: HotelContext = Depends(require_hotel_membership(("owner", "manager", "reception"))),
     db: Session = Depends(get_db),
 ) -> ReservationListResponse:
     return list_hotel_reservations(

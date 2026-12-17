@@ -63,6 +63,10 @@ test("a lost booking response replays the original request and key", async ({ pa
 
   await expect(page.getByRole("heading", { name: "Reservation Confirmed" })).toBeFocused();
   await expect(page.getByText("STY-RECOVERED")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Print booking confirmation" })).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByText("STY-RECOVERED")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Print booking confirmation" })).toHaveCount(0);
   expect(attempts).toHaveLength(3);
   expect(attempts[0].key).toBeTruthy();
   expect(attempts[1].key).not.toBe(attempts[0].key);

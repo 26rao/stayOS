@@ -54,11 +54,25 @@ def list_hotel_menu(
     total = (
         session.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0
     )
-    rows = session.scalars(
-        base_stmt.order_by(MenuItem.name.asc()).limit(limit).offset(offset)
+    ingredient_shortage = (
+        select(Recipe.id)
+        .join(InventoryItem, (InventoryItem.id == Recipe.inventory_item_id) & (InventoryItem.hotel_id == Recipe.hotel_id))
+        .where(
+            Recipe.hotel_id == hotel_id,
+            Recipe.menu_item_id == MenuItem.id,
+            InventoryItem.quantity < Recipe.quantity_per_item,
+        )
+        .exists()
+    )
+    rows = session.execute(
+        base_stmt.add_columns(~ingredient_shortage)
+        .order_by(MenuItem.name.asc()).limit(limit).offset(offset)
     ).all()
     return MenuListResponse(
-        items=[MenuItemOut.model_validate(item) for item in rows],
+        items=[
+            MenuItemOut.model_validate(item).model_copy(update={"available": item.available and has_stock})
+            for item, has_stock in rows
+        ],
         total=total,
         limit=limit,
         offset=offset,
@@ -183,7 +197,7 @@ def place_guest_order(
             Stay.id == stay_id,
             Stay.hotel_id == hotel_id,
             Stay.checked_out_at.is_(None),
-        )
+        ).with_for_update()
     )
     if stay is None:
         raise AppError(401, "unauthenticated", "Active stay is required")

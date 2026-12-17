@@ -10,7 +10,9 @@ from zoneinfo import ZoneInfo
 
 import qrcode
 import qrcode.image.svg
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.sql import SQLColumnExpression
+from sqlalchemy.sql.selectable import Exists
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
@@ -20,6 +22,7 @@ from app.modules.realtime.publisher import dispatch_inline_if_enabled
 from app.modules.reservations.models import Guest, Reservation
 from app.modules.stays.models import GuestSession, Stay
 from app.modules.stays.schemas import (
+    CheckInEligibility,
     GuestCredentialIssueOut,
     GuestMeOut,
     GuestSessionExchangeOut,
@@ -35,6 +38,37 @@ def hash_guest_token(raw_token: str) -> str:
 
 def _hotel_today(tz_name: str) -> date:
     return datetime.now(ZoneInfo(tz_name)).date()
+
+
+def assess_check_in(
+    reservation: Reservation, room: Room, today: date, *, occupied: bool
+) -> CheckInEligibility:
+    if reservation.status == "checked_in":
+        return CheckInEligibility.CHECKED_IN
+    if reservation.status != "confirmed":
+        return CheckInEligibility.CLOSED
+    if today < reservation.arrival_date:
+        return CheckInEligibility.NOT_YET
+    if today >= reservation.departure_date:
+        return CheckInEligibility.ENDED
+    if occupied:
+        return CheckInEligibility.OCCUPIED
+    if room.operational_status == "dirty":
+        return CheckInEligibility.DIRTY
+    if room.operational_status == "out_of_service":
+        return CheckInEligibility.MAINTENANCE
+    return CheckInEligibility.READY
+
+
+def occupied_room(
+    room_id: SQLColumnExpression[uuid.UUID] | uuid.UUID,
+    hotel_id: SQLColumnExpression[uuid.UUID] | uuid.UUID,
+) -> Exists:
+    return select(Stay.id).where(
+        Stay.hotel_id == hotel_id,
+        Stay.room_id == room_id,
+        Stay.checked_out_at.is_(None),
+    ).correlate_except(Stay).exists()
 
 
 def _stay_expiry_utc(departure_date: date, tz_name: str, now_utc: datetime) -> datetime:
@@ -68,26 +102,34 @@ def check_in_reservation(
             Reservation.id == reservation_id,
             Reservation.hotel_id == hotel_id,
         )
+        .with_for_update(of=(Reservation, Room))
     ).first()
     if row is None:
         raise AppError(404, "not_found", "Reservation not found")
 
     reservation, guest, room, hotel = row
-    if reservation.status != "confirmed":
+    today_local = _hotel_today(hotel.timezone)
+    # Read occupancy after the room lock so same-day check-ins serialize.
+    occupied = bool(session.scalar(select(occupied_room(room.id, hotel_id))))
+    eligibility = assess_check_in(reservation, room, today_local, occupied=occupied)
+    if eligibility in (CheckInEligibility.CHECKED_IN, CheckInEligibility.CLOSED):
         raise AppError(
             409,
             "invalid_transition",
             f"Cannot check in reservation in '{reservation.status}' status",
         )
-    if room.operational_status != "ready":
+    if eligibility == CheckInEligibility.OCCUPIED:
+        raise AppError(
+            409, "room_occupied", f"Check out the current guest in room {room.number} before checking in this reservation"
+        )
+    if eligibility in (CheckInEligibility.DIRTY, CheckInEligibility.MAINTENANCE):
         raise AppError(
             409,
             "room_not_ready",
             f"Room {room.number} is '{room.operational_status}' and must be 'ready' for check-in",
         )
 
-    today_local = _hotel_today(hotel.timezone)
-    if not (reservation.arrival_date <= today_local < reservation.departure_date):
+    if eligibility in (CheckInEligibility.NOT_YET, CheckInEligibility.ENDED):
         raise AppError(
             409,
             "invalid_check_in_date",
@@ -144,6 +186,7 @@ def issue_guest_session_credential(
         .join(Room, (Room.id == Stay.room_id) & (Room.hotel_id == Stay.hotel_id))
         .join(Hotel, Hotel.id == Stay.hotel_id)
         .where(Stay.id == stay_id, Stay.hotel_id == hotel_id)
+        .with_for_update(of=Stay)
     ).first()
     if row is None:
         raise AppError(404, "not_found", "Stay not found")
@@ -154,8 +197,20 @@ def issue_guest_session_credential(
             409, "stay_checked_out", "Cannot issue guest session after checkout"
         )
 
+    now = datetime.now(timezone.utc)
+    # Replace unused codes while keeping already-exchanged guest sessions alive.
+    session.execute(
+        update(GuestSession)
+        .where(
+            GuestSession.hotel_id == hotel_id,
+            GuestSession.stay_id == stay_id,
+            GuestSession.exchange_code_hash.is_not(None),
+            GuestSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
     credential = secrets.token_urlsafe(24)
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
+    expires_at = now + timedelta(minutes=ttl_minutes)
     guest_session = GuestSession(
         hotel_id=hotel_id,
         stay_id=stay.id,
@@ -210,6 +265,7 @@ def exchange_guest_credential(
         )
         .join(Hotel, Hotel.id == Stay.hotel_id)
         .where(GuestSession.exchange_code_hash == hash_guest_token(raw_cred))
+        .with_for_update(of=GuestSession)
     ).first()
 
     if row is None:

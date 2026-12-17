@@ -106,3 +106,28 @@ def test_premium_demo_applies_once_against_postgres(migrated_test_engine, monkey
         assert not answer.abstained
         assert any("7:30" in citation.snippet for citation in answer.citations)
         session.rollback()
+
+
+def test_one_arrival_journey_is_read_only_until_apply_and_replays(migrated_test_engine):
+    from sqlalchemy import func, select
+
+    from app.db.premium_demo_journey import apply_journey, plan_journey
+    from app.modules.reservations.models import Guest, Reservation
+
+    with Session(migrated_test_engine) as session:
+        hotel = Hotel(**FICTIONAL_HOTEL)
+        session.add(hotel)
+        session.flush()
+        deluxe = RoomType(hotel_id=hotel.id, name="Deluxe", capacity=3, nightly_rate_paise=550000)
+        session.add(deluxe)
+        session.flush()
+        session.add(Room(hotel_id=hotel.id, type_id=deluxe.id, number="203", operational_status="ready"))
+        session.commit()
+        day = date(2027, 1, 5)
+        dry = plan_journey(session, hotel, day)
+        assert dry["room"] == "203" and dry["new_reservations"] == 1
+        assert session.scalar(select(func.count(Reservation.id)).where(Reservation.hotel_id == hotel.id)) == 0
+        assert apply_journey(session, hotel, day, "203")["action"] == "created_arrival"
+        assert apply_journey(session, hotel, day, "203")["action"] == "already_seeded"
+        assert session.scalar(select(func.count(Reservation.id)).where(Reservation.hotel_id == hotel.id)) == 1
+        assert session.scalar(select(func.count(Guest.id)).where(Guest.hotel_id == hotel.id)) == 1

@@ -32,7 +32,7 @@ from app.modules.orders.models import (
     Recipe,
 )
 from app.modules.orders.schemas import GuestOrderCreate, OrderItemRequest
-from app.modules.orders.service import place_guest_order
+from app.modules.orders.service import list_hotel_menu, place_guest_order
 from app.modules.reservations.models import Guest, Reservation
 from app.modules.stays.models import GuestSession, Stay
 from app.modules.stays.service import hash_guest_token
@@ -497,3 +497,5 @@ def test_concurrent_order_stock_locking_never_goes_negative(
     with SessionLocal() as session:
         bread = session.get(InventoryItem, ids["inv_bread_id"])
         assert bread is not None and bread.quantity == Decimal("0.000")
+        menu = list_hotel_menu(session, hotel_id=ids["hotel_a_id"])
+        assert not next(item for item in menu.items if item.id == ids["menu_sandwich_id"]).available

@@ -2,8 +2,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
+
+
+class CheckInEligibility(StrEnum):
+    READY = "ready"
+    NOT_YET = "arrival_not_reached"
+    ENDED = "stay_window_ended"
+    OCCUPIED = "room_occupied"
+    DIRTY = "cleaning_required"
+    MAINTENANCE = "maintenance_unavailable"
+    CHECKED_IN = "already_checked_in"
+    CLOSED = "reservation_closed"
 
 
 class StayOut(BaseModel):

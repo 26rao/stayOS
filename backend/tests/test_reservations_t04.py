@@ -301,7 +301,7 @@ def test_availability_booking_adjacent_overlap_snapshot_idempotency_and_cancel(
 
 
 def test_concurrent_overlapping_bookings_with_independent_db_connections(
-    migrated_test_engine,
+    migrated_test_engine, monkeypatch,
 ) -> None:
     t04_db_engine = migrated_test_engine
     SessionLocal = sessionmaker(
@@ -389,3 +389,69 @@ def test_concurrent_overlapping_bookings_with_independent_db_connections(
             )
         )
         assert count == 2
+
+    # Make both requests miss the initial idempotency lookup before either locks the room.
+    from app.modules.reservations import service as reservation_service
+
+    barrier_replay = threading.Barrier(2)
+    requests = threading.local()
+    load_replay = reservation_service._load_public_reservation_by_idempotency
+
+    def simultaneous_lookup(*args, **kwargs):
+        found = load_replay(*args, **kwargs)
+        if not getattr(requests, "looked_up", False):
+            requests.looked_up = True
+            assert found is None
+            barrier_replay.wait(timeout=15)
+        return found
+
+    monkeypatch.setattr(reservation_service, "_load_public_reservation_by_idempotency", simultaneous_lookup)
+    payload = PublicReservationCreate(
+        room_id=ids["room_101_id"], arrival_date=date(2027, 3, 10), departure_date=date(2027, 3, 12),
+        guests=1, guest_name="Concurrent Retry (Demo)",
+    )
+
+    def retry_worker(_):
+        with SessionLocal() as session:
+            return create_public_reservation(session, slug="banyan-t04", payload=payload, idempotency_key="parallel-replay")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        left, right = pool.map(retry_worker, [1, 2])
+    assert left[0].id == right[0].id
+    assert {left[1], right[1]} == {True, False}
+
+
+def test_assistant_confirmation_rechecks_room_after_public_booking(migrated_test_engine, monkeypatch):
+    session_factory = sessionmaker(bind=migrated_test_engine, expire_on_commit=False)
+    ids = _seed_two_hotels(session_factory)
+    monkeypatch.setattr("app.agents.router.get_settings", lambda: Settings(agent_provider="fake", rag_provider="fake"))
+
+    def test_db():
+        with session_factory() as session:
+            yield session
+
+    path = "/api/v1/public/banyan-t04/assistant/messages"
+    app.dependency_overrides[get_db] = test_db
+    try:
+        client = TestClient(app)
+        prepared = client.post(path, json={"message": "Book room 101 from 2027-01-10 to 2027-01-12 for 1 guest name Alex Demo"})
+        assert prepared.status_code == 200
+        offer = prepared.json()
+        assert offer["status"] == "awaiting_confirmation"
+        with session_factory() as session:
+            create_public_reservation(session, slug="banyan-t04", payload=PublicReservationCreate(
+                room_id=ids["room_101_id"], arrival_date=date(2027, 1, 10),
+                departure_date=date(2027, 1, 12), guests=1, guest_name="Desk Journey Demo",
+            ))
+        confirmed = client.post(path, json={
+            "message": "Confirm booking", "conversation_id": offer["conversation_id"],
+            "confirm_action_id": offer["pending_actions"][0]["action_id"],
+        })
+        assert confirmed.status_code == 200
+        result = confirmed.json()["tool_results"][0]
+        assert result["status"] == "failed"
+        assert result["summary"]["code"] == "room_unavailable"
+        with session_factory() as session:
+            assert session.scalar(select(func.count(Reservation.id)).where(Reservation.room_id == ids["room_101_id"])) == 1
+    finally:
+        app.dependency_overrides.pop(get_db, None)

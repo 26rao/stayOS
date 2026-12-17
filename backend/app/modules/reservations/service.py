@@ -6,7 +6,7 @@ import secrets
 import uuid
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import Date, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,8 @@ from app.modules.realtime.outbox import enqueue_outbox_event
 from app.modules.realtime.publisher import dispatch_inline_if_enabled
 from app.modules.reservations.models import Guest, Reservation
 from app.modules.stays.models import Stay
+from app.modules.stays.schemas import CheckInEligibility
+from app.modules.stays.service import assess_check_in, occupied_room
 from app.modules.reservations.schemas import (
     PublicAvailabilityResponse,
     PublicAvailableRoom,
@@ -102,6 +104,7 @@ def _to_staff_out(
     room: Room,
     room_type: RoomType,
     stay_id: uuid.UUID | None = None,
+    check_in_eligibility: CheckInEligibility | None = None,
 ) -> ReservationOut:
     nights = (reservation.departure_date - reservation.arrival_date).days
     return ReservationOut(
@@ -123,6 +126,7 @@ def _to_staff_out(
         estimated_total_paise=nights * reservation.nightly_rate_snapshot,
         booking_reference=reservation.booking_reference,
         stay_id=stay_id,
+        check_in_eligibility=check_in_eligibility,
         created_at=reservation.created_at,
         updated_at=reservation.updated_at,
     )
@@ -271,6 +275,14 @@ def create_public_reservation(
         raise AppError(404, "not_found", "Room not found for this hotel")
     room, room_type = room_row
 
+    # A request waiting for this room may have missed the original committed booking.
+    if idem_key is not None:
+        replayed = _load_public_reservation_by_idempotency(
+            session, hotel=hotel, idem_key=idem_key, request_hash=req_hash
+        )
+        if replayed is not None:
+            return replayed, True
+
     if room.operational_status == "out_of_service":
         raise AppError(
             409, "room_unavailable", "Selected room is currently out of service"
@@ -371,7 +383,11 @@ def list_hotel_reservations(
     offset: int = 0,
 ) -> ReservationListResponse:
     base_stmt = (
-        select(Reservation, Guest, Room, RoomType, Stay.id)
+        select(
+            Reservation, Guest, Room, RoomType, Stay.id,
+            func.timezone(Hotel.timezone, func.now()).cast(Date),
+            occupied_room(Room.id, Room.hotel_id),
+        )
         .join(
             Guest,
             (Guest.id == Reservation.guest_id)
@@ -391,6 +407,7 @@ def list_hotel_reservations(
             (Stay.reservation_id == Reservation.id)
             & (Stay.hotel_id == Reservation.hotel_id),
         )
+        .join(Hotel, Hotel.id == Reservation.hotel_id)
         .where(Reservation.hotel_id == hotel_id)
     )
     if from_date is not None:
@@ -412,8 +429,11 @@ def list_hotel_reservations(
     ).all()
     return ReservationListResponse(
         items=[
-            _to_staff_out(res, guest=guest, room=room, room_type=rt, stay_id=stay_id)
-            for res, guest, room, rt, stay_id in rows
+            _to_staff_out(
+                res, guest=guest, room=room, room_type=rt, stay_id=stay_id,
+                check_in_eligibility=assess_check_in(res, room, today, occupied=occupied),
+            )
+            for res, guest, room, rt, stay_id, today, occupied in rows
         ],
         total=total,
         limit=limit,
@@ -447,6 +467,7 @@ def cancel_hotel_reservation(
             Reservation.id == reservation_id,
             Reservation.hotel_id == hotel_id,
         )
+        .with_for_update(of=Reservation)
     ).first()
     if row is None:
         raise AppError(404, "not_found", "Reservation not found")

@@ -72,6 +72,22 @@ $demoAccounts = @(
 
 Validate that `--inspect` shows six active stays, the expected operation counts, and one version among ready knowledge documents. Run `--apply` again with the same date and confirm it reports `already_seeded`. In the six signed-in workspaces, verify the role in the profile and check that operational roles cannot open owner reports. Use the front desk to issue a new guest credential for a selected checked-in demo stay. This seed leaves QR credentials and agent actions to the normal application workflow.
 
+## Day-of-demo arrival
+
+The hosted history is already seeded. Check for an eligible arrival using the property's current time zone before starting a desk walkthrough. Run the read-only plan from `backend` with `DATABASE_URL` set to the approved demo database.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.db.premium_demo_journey
+```
+
+`use_existing_arrival` means reception has a ready reservation for today. `create_arrival` proposes one new synthetic guest and one reservation with the actual room rate. Review the room and hotel-local date from the plan and obtain approval before applying. For the verified December 17 plan, the exact command is below. A plan from a different local date requires fresh approval.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.db.premium_demo_journey --apply --as-of 2026-12-17 --room 203
+```
+
+A replay on the same date reports `already_seeded`. Earlier reservations, room rates, invoices and payment records stay intact. As reception, locate the ready arrival, check in, and hand the guest the room QR and one-time code separately. Review the finalized folio, record only a `manual_demo` settlement, and check out. Verify that the old guest session is revoked and housekeeping receives the turnover task.
+
 ## Signed-in live walkthrough
 
 Use the [live frontend](https://stay-os-eight.vercel.app/) and sign in with the operator-held demo passwords. Keep credentials and guest codes out of screenshots and logs.

@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
-import { IconCalendar, IconChevronLeft, IconChevronRight } from "@/components/ui/icons";
+import { IconCalendar } from "@/components/ui/icons";
+import { GuestAccessPanel, type IssuedCredential, type RoomQr } from "@/components/reception/GuestAccessPanel";
+import { ReservationTimeline, eligibilityLabels, type DeskReservation as Reservation, type DeskRoom } from "@/components/reception/ReservationTimeline";
 import {
   Badge,
   Button,
@@ -13,40 +15,44 @@ import {
   ErrorBanner,
   Skeleton,
 } from "@/components/ui/primitives";
-import { apiFetch, getStoredToken } from "@/lib/api";
+import { ApiError, apiFetch, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { hotelDate, shiftDate } from "@/lib/hotelDate";
 import { useMinuteClock } from "@/lib/useMinuteClock";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
-interface Reservation {
-  id: string;
-  booking_reference: string;
-  guest_name: string;
-  room_id: string;
-  room_number: string;
-  room_type_name: string;
-  arrival_date: string;
-  departure_date: string;
-  guests_count: number;
-  status: "confirmed" | "checked_in" | "checked_out" | "cancelled";
-  nightly_rate_snapshot: number;
-  nights: number;
-  estimated_total_paise: number;
-  stay_id: string | null;
+interface GuestAccess {
+  hotelId: string;
+  stayId: string;
+  roomId: string;
+  roomNumber: string;
+  qr?: RoomQr;
+  credential?: IssuedCredential;
+  busy: boolean;
+  error?: string;
 }
 
-interface IssuedCredential {
-  room_number: string;
-  credential: string;
-  expires_at: string;
-  access_url: string;
+async function pagedItems<T>(path: string, query: URLSearchParams, signal?: AbortSignal): Promise<T[]> {
+  const items: T[] = [];
+  query.set("limit", "100");
+  do {
+    query.set("offset", String(items.length));
+    const result = await apiFetch<{ items: T[]; total: number }>(path + "?" + query, { signal });
+    items.push(...result.items);
+    if (result.items.length < 100 || items.length >= result.total) return items;
+  } while (!signal?.aborted);
+  return items;
 }
 
-interface RoomQr {
-  room_number: string;
-  access_url: string;
-  svg: string;
+function checkInMessage(error: unknown) {
+  if (!(error instanceof ApiError)) return error instanceof Error ? error.message : "Check-in failed.";
+  const resolution: Record<string, string> = {
+    room_not_ready: "Ask housekeeping or maintenance to release the room, then refresh its readiness.",
+    invalid_check_in_date: "Check the arrival and departure dates in the hotel's local time.",
+    room_occupied: "Complete the prior checkout and cleaning before trying again.",
+    invalid_transition: "Refresh the reservation and use its current status.",
+  };
+  return [error.message, resolution[error.code], error.requestId ? "Request ID " + error.requestId : null].filter(Boolean).join(" ");
 }
 
 const CALENDAR_DAY = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -67,36 +73,38 @@ function reservationBadge(
 }
 
 export default function StaffReservationsPage() {
-  const { activeMembership, activeRole } = useAuth();
+  const { activeMembership } = useAuth();
   const hotelId = activeMembership?.hotel_id ?? "";
   const hotelSlug = activeMembership?.hotel_slug;
   const now = useMinuteClock();
   const today = hotelDate(activeMembership?.hotel_timezone, new Date(now));
 
-  const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [desk, setDesk] = useState<{ hotelId: string; items: Reservation[] } | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [issuedCredential, setIssuedCredential] =
-    useState<IssuedCredential | null>(null);
-  const [roomQr, setRoomQr] = useState<RoomQr | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [guestAccess, setGuestAccess] = useState<GuestAccess | null>(null);
+  const accessRequest = useRef(0);
+  const [actionInProgress, setActionInProgress] = useState<string | null>(null);
+  const [inspection, setInspection] = useState<{ hotelId: string; reservation: Reservation } | null>(null);
+  const inspectionHeading = useRef<HTMLHeadingElement>(null);
   const [calendarOffset, setCalendarOffset] = useState(0);
-  const [calendar, setCalendar] = useState<{ key: string; items?: Reservation[] } | null>(null);
+  const [calendar, setCalendar] = useState<{ key: string; rooms?: DeskRoom[]; items?: Reservation[]; error?: string } | null>(null);
   const [selectedDay, setSelectedDay] = useState("");
   const [availability, setAvailability] = useState<{ day: string; count?: number; error?: string } | null>(null);
   const availabilityDay = selectedDay || today;
   const weekStart = shiftDate(today, calendarOffset);
   const weekEnd = shiftDate(weekStart, 7);
-  const calendarKey = `${hotelId}:${weekStart}:${statusFilter}`;
-  const calendarReservations = calendar?.key === calendarKey ? calendar.items : undefined;
-
-  const canOperateFrontDesk =
-    activeRole !== null &&
-    ["owner", "manager", "reception"].includes(activeRole);
+  const reservations = useMemo(() => desk?.hotelId === hotelId ? desk.items : [], [desk, hotelId]);
+  const calendarKey = hotelId + ":" + weekStart;
+  const currentCalendar = calendar?.key === calendarKey ? calendar : null;
+  const visibleAccess = guestAccess?.hotelId === hotelId ? guestAccess : null;
+  const inspected = inspection?.hotelId === hotelId ? inspection.reservation : null;
 
   const loadReservations = useCallback(
-    async (targetHotelId: string, status: string) => {
+    async (targetHotelId: string, status: string, signal?: AbortSignal) => {
       if (!targetHotelId) return;
       setError(null);
       try {
@@ -106,16 +114,15 @@ export default function StaffReservationsPage() {
           qs.set("from_date", shiftDate(selectedDay, -1));
           qs.set("to_date", shiftDate(selectedDay, 1));
         }
-        const res = await apiFetch<{ items: Reservation[] }>(
-          `/api/v1/hotels/${targetHotelId}/reservations?${qs.toString()}`,
-        );
-        setReservations(res.items);
+        const items = await pagedItems<Reservation>("/api/v1/hotels/" + targetHotelId + "/reservations", qs, signal);
+        if (!signal?.aborted) setDesk({ hotelId: targetHotelId, items });
       } catch (err) {
+        if (signal?.aborted) return;
         setError(
           err instanceof Error ? err.message : "Failed to load reservations",
         );
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) setLoading(false);
       }
     },
     [selectedDay],
@@ -126,8 +133,10 @@ export default function StaffReservationsPage() {
       setLoading(false);
       return;
     }
+    const request = new AbortController();
     setLoading(true);
-    void loadReservations(hotelId, statusFilter);
+    void loadReservations(hotelId, statusFilter, request.signal);
+    return () => request.abort();
   }, [hotelId, loadReservations, statusFilter]);
 
   const syncReservations = useCallback(async () => {
@@ -138,18 +147,20 @@ export default function StaffReservationsPage() {
 
   const loadCalendar = useCallback(async (signal?: AbortSignal) => {
     if (!hotelId) return;
-    const query = new URLSearchParams({ from_date: shiftDate(weekStart, -1), to_date: weekEnd, limit: "100" });
-    if (statusFilter) query.set("status", statusFilter);
+    const base = "/api/v1/hotels/" + hotelId;
+    const query = new URLSearchParams({ from_date: shiftDate(weekStart, -1), to_date: weekEnd });
     try {
-      const result = await apiFetch<{ items: Reservation[] }>(`/api/v1/hotels/${hotelId}/reservations?${query}`, { signal });
-      if (!signal?.aborted) setCalendar({ key: calendarKey, items: result.items });
+      const [items, rooms] = await Promise.all([
+        pagedItems<Reservation>(base + "/reservations", query, signal),
+        pagedItems<DeskRoom>(base + "/rooms", new URLSearchParams(), signal),
+      ]);
+      if (!signal?.aborted) setCalendar({ key: calendarKey, items, rooms });
     } catch (err) {
       if (!signal?.aborted) {
-        setCalendar({ key: calendarKey });
-        setError(err instanceof Error ? err.message : "Could not load the reservation calendar.");
+        setCalendar({ key: calendarKey, error: err instanceof Error ? err.message : "Could not load the reservation calendar." });
       }
     }
-  }, [calendarKey, hotelId, statusFilter, weekEnd, weekStart]);
+  }, [calendarKey, hotelId, weekEnd, weekStart]);
 
   const loadAvailability = useCallback(async (signal?: AbortSignal) => {
     if (!hotelSlug || availabilityDay < today) return;
@@ -184,70 +195,76 @@ export default function StaffReservationsPage() {
     onSync: async () => { await Promise.all([syncReservations(), loadCalendar(), loadAvailability()]); },
   });
 
+  function inspectReservation(reservation: Reservation) {
+    setInspection({ hotelId, reservation });
+    requestAnimationFrame(() => inspectionHeading.current?.focus());
+  }
+
+  function closeGuestAccess() {
+    accessRequest.current += 1;
+    setGuestAccess(null);
+  }
+
+  async function loadGuestAccess(access: GuestAccess, options: { qr?: boolean; issue?: boolean }) {
+    const version = ++accessRequest.current;
+    setGuestAccess({ ...access, busy: true, error: undefined });
+    const base = "/api/v1/hotels/" + access.hotelId;
+    const [qr, credential] = await Promise.allSettled([
+      options.qr ? apiFetch<RoomQr>(base + "/rooms/" + access.roomId + "/qr") : access.qr,
+      options.issue ? apiFetch<IssuedCredential>(base + "/stays/" + access.stayId + "/guest-session", {
+        method: "POST", body: JSON.stringify({ ttl_minutes: 60 }),
+      }) : access.credential,
+    ]);
+    if (version !== accessRequest.current) return;
+    setGuestAccess({
+      ...access, busy: false,
+      qr: qr.status === "fulfilled" ? qr.value : access.qr,
+      credential: credential.status === "fulfilled" ? credential.value : access.credential,
+      error: [qr, credential].flatMap((result) => result.status === "rejected"
+        ? [result.reason instanceof Error ? result.reason.message : "Could not prepare guest access."] : []).join(" "),
+    });
+  }
+
+  function openGuestAccess(reservation: Reservation, stayId: string, issue = false) {
+    return loadGuestAccess({
+      hotelId, stayId, roomId: reservation.room_id, roomNumber: reservation.room_number, busy: false,
+    }, { qr: true, issue });
+  }
+
   async function handleCancel(reservationId: string) {
-    if (!hotelId) return;
-    setError(null);
+    if (!hotelId || actionInProgress) return;
+    setActionError(null);
+    setActionInProgress(reservationId);
     try {
-      const updated = await apiFetch<Reservation>(
-        `/api/v1/hotels/${hotelId}/reservations/${reservationId}/cancel`,
+      await apiFetch<Reservation>(
+        "/api/v1/hotels/" + hotelId + "/reservations/" + reservationId + "/cancel",
         { method: "POST" },
       );
-      setReservations((prev) =>
-        prev.map((r) => (r.id === reservationId ? updated : r)),
-      );
+      setInspection(null);
+      await Promise.all([syncReservations(), loadCalendar(), loadAvailability()]);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not cancel reservation",
-      );
+      setActionError(err instanceof Error ? err.message : "Could not cancel reservation");
+    } finally {
+      setActionInProgress(null);
     }
   }
 
-  async function handleCheckIn(reservationId: string) {
-    if (!hotelId) return;
-    setError(null);
+  async function handleCheckIn(reservation: Reservation) {
+    if (!hotelId || actionInProgress) return;
+    setActionError(null);
+    setActionInProgress(reservation.id);
     try {
       const stay = await apiFetch<{ id: string }>(
-        `/api/v1/hotels/${hotelId}/reservations/${reservationId}/check-in`,
+        "/api/v1/hotels/" + hotelId + "/reservations/" + reservation.id + "/check-in",
         { method: "POST" },
       );
-      setReservations((prev) =>
-        prev.map((r) =>
-          r.id === reservationId
-            ? { ...r, status: "checked_in", stay_id: stay.id }
-            : r,
-        ),
-      );
+      setInspection(null);
+      await Promise.all([openGuestAccess(reservation, stay.id, true), syncReservations(), loadCalendar()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Check-in failed");
-    }
-  }
-
-  async function handleIssueCredential(stayId: string) {
-    if (!hotelId) return;
-    setError(null);
-    try {
-      const issued = await apiFetch<IssuedCredential>(
-        `/api/v1/hotels/${hotelId}/stays/${stayId}/guest-session`,
-        { method: "POST", body: JSON.stringify({ ttl_minutes: 60 }) },
-      );
-      setIssuedCredential(issued);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not issue guest credential",
-      );
-    }
-  }
-
-  async function handleViewQr(roomId: string) {
-    if (!hotelId) return;
-    setError(null);
-    try {
-      const qr = await apiFetch<RoomQr>(
-        `/api/v1/hotels/${hotelId}/rooms/${roomId}/qr`,
-      );
-      setRoomQr(qr);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load room QR");
+      await Promise.all([syncReservations(), loadCalendar()]);
+      setActionError(checkInMessage(err));
+    } finally {
+      setActionInProgress(null);
     }
   }
 
@@ -292,66 +309,29 @@ export default function StaffReservationsPage() {
             onRetry={() => void loadReservations(hotelId, statusFilter)}
           />
         )}
+        {actionError && <ErrorBanner message={actionError} />}
 
-        {issuedCredential && (
-          <Card className="border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-950">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <Badge variant="success">One-Time Guest Key Issued</Badge>
-                <h2 className="mt-2 font-semibold">
-                  Room {issuedCredential.room_number} Credential
-                </h2>
-                <p className="mt-1">
-                  Code:{" "}
-                  <code className="rounded bg-white px-2 py-0.5 font-mono font-semibold text-forest">
-                    {issuedCredential.credential}
-                  </code>
-                </p>
-                <p className="mt-1.5 text-xs text-emerald-800">
-                  Portal URL:{" "}
-                  <Link href={issuedCredential.access_url} className="underline">
-                    {issuedCredential.access_url}
-                  </Link>
-                </p>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => setIssuedCredential(null)}
-              >
-                Dismiss
-              </Button>
-            </div>
-          </Card>
+        {visibleAccess && (
+          <GuestAccessPanel
+            key={visibleAccess.stayId}
+            room={visibleAccess.roomNumber}
+            timeZone={activeMembership?.hotel_timezone}
+            {...visibleAccess}
+            onIssue={() => void loadGuestAccess(visibleAccess, { issue: true })}
+            onLoadQr={() => void loadGuestAccess(visibleAccess, { qr: true })}
+            onClose={closeGuestAccess}
+          />
         )}
 
-        {roomQr && (
-          <Card className="flex flex-wrap items-center justify-between gap-4 p-5 text-sm">
+        {inspected && (
+          <Card className="flex flex-wrap items-start justify-between gap-3 p-4">
             <div>
-              <h2 className="font-semibold text-ink">
-                Static Room QR — Room {roomQr.room_number}
-              </h2>
-              <p className="mt-1 text-xs text-ink-muted">
-                Points to{" "}
-                <span className="font-mono text-ink">{roomQr.access_url}</span>.
-                Guests also enter the check-in stay credential above.
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                className="mt-3"
-                onClick={() => setRoomQr(null)}
-              >
-                Close QR
-              </Button>
+              <h2 ref={inspectionHeading} tabIndex={-1} className="font-semibold text-ink">{inspected.booking_reference} · Room {inspected.room_number}</h2>
+              <p className="mt-1 text-sm text-ink">{inspected.guest_name} · {inspected.guests_count} guests</p>
+              <p className="mt-1 text-sm text-ink-muted">{inspected.arrival_date} to {inspected.departure_date} · ₹{(inspected.estimated_total_paise / 100).toLocaleString("en-IN")}</p>
+              <p className="mt-1 text-xs text-ink-muted">{inspected.check_in_eligibility ? eligibilityLabels[inspected.check_in_eligibility] : inspected.status.replaceAll("_", " ")}</p>
             </div>
-            <img
-              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(roomQr.svg)}`}
-              alt={`QR code for room ${roomQr.room_number}`}
-              className="h-32 w-32 rounded-lg border border-border-warm bg-white p-1.5"
-            />
+            <Button type="button" size="sm" variant="secondary" onClick={() => setInspection(null)}>Close details</Button>
           </Card>
         )}
 
@@ -377,36 +357,31 @@ export default function StaffReservationsPage() {
           </Card>
         </section>
 
-        <Card className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-semibold">Reservation calendar</h2>
-              <p className="mt-1 text-xs text-ink-muted">Arrivals and departures for the current status filter</p>
-            </div>
-            <div className="flex gap-1">
-              <Button type="button" size="sm" variant="secondary" aria-label="Previous seven days" onClick={() => setCalendarOffset((value) => value - 7)}><IconChevronLeft /></Button>
-              <Button type="button" size="sm" variant="secondary" onClick={() => { setCalendarOffset(0); setSelectedDay(""); }}>Today</Button>
-              <Button type="button" size="sm" variant="secondary" aria-label="Next seven days" onClick={() => setCalendarOffset((value) => value + 7)}><IconChevronRight /></Button>
-            </div>
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7" role="group" aria-label="Select a reservation date">
-            {days.map((day) => {
-              const inCount = calendarReservations?.filter((reservation) => reservation.arrival_date === day && reservation.status !== "cancelled").length;
-              const outCount = calendarReservations?.filter((reservation) => reservation.departure_date === day && reservation.status !== "cancelled").length;
-              return <button key={day} type="button" aria-pressed={selectedDay === day} onClick={() => setSelectedDay(selectedDay === day ? "" : day)}
-                className="rounded-control border border-border-warm px-2 py-2 text-left hover:border-forest/45 aria-pressed:border-forest aria-pressed:bg-forest-soft"
-              >
-                <span className="block text-xs font-semibold">{CALENDAR_DAY.format(new Date(day))}</span>
-                <span className="mt-1 block text-xs text-ink-muted">{inCount === undefined ? "—" : `${inCount} in · ${outCount} out`}</span>
-              </button>;
-            })}
-          </div>
-          {availabilityDay >= today ? <div className="mt-3 text-sm">
+        <ReservationTimeline
+          key={hotelId}
+          rooms={currentCalendar?.rooms ?? []}
+          reservations={currentCalendar?.items}
+          days={days}
+          today={today}
+          selectedDay={selectedDay}
+          error={currentCalendar?.error}
+          onNavigate={(offset) => {
+            setCalendarOffset((value) => value + offset);
+            setSelectedDay("");
+            setInspection(null);
+          }}
+          onToday={() => { setCalendarOffset(0); setSelectedDay(""); setInspection(null); }}
+          onDate={(day) => setSelectedDay(selectedDay === day ? "" : day)}
+          onInspect={inspectReservation}
+          onRetry={() => void loadCalendar()}
+        />
+        {availabilityDay >= today && (
+          <div className="text-sm">
             {availability?.day !== availabilityDay ? <p role="status" className="text-ink-muted">Checking room availability…</p> : availability.error ? (
               <ErrorBanner message={availability.error} onRetry={() => void loadAvailability()} />
             ) : <p role="status"><strong>{availability.count}</strong> rooms available for an overnight stay on <time dateTime={availabilityDay}>{CALENDAR_DAY.format(new Date(availabilityDay))}</time></p>}
-          </div> : null}
-        </Card>
+          </div>
+        )}
 
         {/* Status Tabs & Search */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -424,8 +399,7 @@ export default function StaffReservationsPage() {
                 aria-pressed={statusFilter === tab.value}
                 onClick={() => {
                   setStatusFilter(tab.value);
-                  setIssuedCredential(null);
-                  setRoomQr(null);
+                  setInspection(null);
                 }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   statusFilter === tab.value
@@ -493,17 +467,21 @@ export default function StaffReservationsPage() {
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={reservationBadge(r.status)}>
-                        {r.status}
+                        {r.status.replaceAll("_", " ")}
                       </Badge>
+                      {r.check_in_eligibility && r.status !== "cancelled" && r.status !== "checked_out" && (
+                        <span className="mt-1 block text-xs text-ink-muted">{eligibilityLabels[r.check_in_eligibility]}</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1.5">
-                        {canOperateFrontDesk && r.status === "confirmed" && (
+                        {r.status === "confirmed" && (
                           <>
                             <Button
                               type="button"
                               size="sm"
-                              onClick={() => handleCheckIn(r.id)}
+                              disabled={Boolean(actionInProgress) || r.check_in_eligibility !== "ready"}
+                              onClick={() => void handleCheckIn(r)}
                             >
                               Check in
                             </Button>
@@ -511,34 +489,24 @@ export default function StaffReservationsPage() {
                               type="button"
                               size="sm"
                               variant="secondary"
-                              onClick={() => handleCancel(r.id)}
+                              disabled={Boolean(actionInProgress)}
+                              onClick={() => void handleCancel(r.id)}
                               className="text-red-700 hover:bg-red-50"
                             >
                               Cancel
                             </Button>
                           </>
                         )}
-                        {canOperateFrontDesk &&
-                          r.status === "checked_in" &&
+                        {r.status === "checked_in" &&
                           r.stay_id && (
                             <>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant="secondary"
-                                onClick={() =>
-                                  handleIssueCredential(r.stay_id as string)
-                                }
+                                onClick={() => { if (r.stay_id) void openGuestAccess(r, r.stay_id); }}
                               >
-                                Guest Key
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => handleViewQr(r.room_id)}
-                              >
-                                Room QR
+                                Guest access
                               </Button>
                               <Link
                                 href={`/staff/billing/${r.stay_id}?hotel=${encodeURIComponent(hotelId)}`}

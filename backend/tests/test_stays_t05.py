@@ -67,7 +67,7 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
         lambda token: decode_supabase_jwt(token, test_settings, jwk_client=fake_jwk),
     )
 
-    fixed_today = date(2026, 12, 20)
+    fixed_today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
     monkeypatch.setattr("app.modules.stays.service._hotel_today", lambda _tz: fixed_today)
 
     SessionLocal = sessionmaker(
@@ -146,7 +146,19 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
             nightly_rate_snapshot=450000,
             booking_reference="STY-T05FUTURE",
         )
-        session.add_all([res_ready, res_dirty, res_future])
+        previous = Reservation(
+            hotel_id=hotel_a.id, guest_id=guest.id, room_id=room_ready.id,
+            arrival_date=fixed_today - timedelta(days=1), departure_date=fixed_today,
+            guests_count=1, status="checked_in", nightly_rate_snapshot=450000,
+            booking_reference="STY-T05TURNOVER",
+        )
+        session.add_all([res_ready, res_dirty, res_future, previous])
+        session.flush()
+        previous_stay = Stay(
+            hotel_id=hotel_a.id, reservation_id=previous.id, room_id=room_ready.id,
+            checked_in_at=datetime.now(timezone.utc) - timedelta(days=1),
+        )
+        session.add(previous_stay)
         session.commit()
 
         onboard_hotel_member(
@@ -164,6 +176,8 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
         res_ready_id = res_ready.id
         res_dirty_id = res_dirty.id
         res_future_id = res_future.id
+        previous_id = previous.id
+        previous_stay_id = previous_stay.id
 
     def _override_db():
         s = SessionLocal()
@@ -248,6 +262,30 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
         assert future_ci.status_code == 409
         assert future_ci.json()["code"] == "invalid_check_in_date"
 
+        desk_path = f"/api/v1/hotels/{hotel_a_id}/reservations"
+        desk = client.get(desk_path, headers=rec_hdr)
+        assert desk.status_code == 200
+        eligible = {row["booking_reference"]: row["check_in_eligibility"] for row in desk.json()["items"]}
+        assert eligible["STY-T05READY"] == "room_occupied"
+        assert eligible["STY-T05DIRTY"] == "cleaning_required"
+        assert eligible["STY-T05FUTURE"] == "arrival_not_reached"
+        assert client.get(desk_path, headers=kit_hdr).status_code == 403
+        assert client.get(desk_path, headers=oth_hdr).status_code == 404
+
+        ci_path = f"{desk_path}/{res_ready_id}/check-in"
+        occupied = client.post(ci_path, headers=rec_hdr)
+        assert occupied.status_code == 409
+        assert occupied.json()["code"] == "room_occupied"
+        with SessionLocal() as session:
+            session.get(Stay, previous_stay_id).checked_out_at = datetime.now(timezone.utc)
+            session.get(Reservation, previous_id).status = "checked_out"
+            session.get(Room, room_ready_id).operational_status = "dirty"
+            session.commit()
+        assert client.post(ci_path, headers=rec_hdr).json()["code"] == "room_not_ready"
+        with SessionLocal() as session:
+            session.get(Room, room_ready_id).operational_status = "ready"
+            session.commit()
+
         # Valid check-in succeeds
         ci = client.post(
             f"/api/v1/hotels/{hotel_a_id}/reservations/{res_ready_id}/check-in",
@@ -290,6 +328,12 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
             ).status_code
             == 401
         )
+
+        replaced = client.post(f"/api/v1/hotels/{hotel_a_id}/stays/{stay_id}/guest-session", headers=rec_hdr)
+        assert replaced.status_code == 201
+        assert client.post("/api/v1/guest/session/exchange", json={"credential": cred}).status_code == 401
+        cred = replaced.json()["credential"]
+        gs_id = uuid.UUID(replaced.json()["guest_session_id"])
 
         # Wrong room QR context fails exchange
         assert (

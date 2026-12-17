@@ -301,14 +301,36 @@ test("manager hub shows shift queues and department roles stay scoped across vie
   });
 });
 
-test("front-desk calendar narrows the desk list and checks the selected night", async ({ page }) => {
+test("front-desk timeline shows half-open stays and opens guest access after check-in", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.clock.setFixedTime(new Date("2026-12-16T12:00:00Z"));
   await mockAuthFlow(page, "reception");
   await page.route("**/api/v1/hotels/*/notifications**", (route) => route.fulfill({ json: { items: [], total: 0 } }));
+  let checkIns = 0;
+  let accessCodes = 0;
+  await page.route("**/api/v1/hotels/*/reservations/today/check-in", (route) => {
+    checkIns += 1;
+    return checkIns === 1
+      ? route.fulfill({ status: 409, json: { code: "room_not_ready", message: "Room 201 is dirty", request_id: "desk-smoke" } })
+      : route.fulfill({ status: 201, json: { id: "fixture-stay" } });
+  });
   await page.route("**/api/v1/hotels/*/reservations?**", (route) => route.fulfill({ json: { items: [
-    { id: "today", booking_reference: "PW-DESK-TODAY", guest_name: "Guest Demo", room_number: "201", room_type_name: "Deluxe", arrival_date: "2026-12-16", departure_date: "2026-12-17", guests_count: 2, estimated_total_paise: 500000, status: "confirmed" },
-    { id: "later", booking_reference: "PW-DESK-LATER", guest_name: "Another Demo", room_number: "203", room_type_name: "Deluxe", arrival_date: "2026-12-19", departure_date: "2026-12-21", guests_count: 2, estimated_total_paise: 1000000, status: "confirmed" },
+    { id: "today", booking_reference: "PW-DESK-TODAY", guest_name: "Guest Demo", room_id: "room201", room_number: "201", room_type_name: "Deluxe", arrival_date: "2026-12-16", departure_date: "2026-12-17", guests_count: 2, estimated_total_paise: 500000, status: checkIns > 1 ? "checked_in" : "confirmed", stay_id: checkIns > 1 ? "fixture-stay" : null, check_in_eligibility: checkIns > 1 ? "already_checked_in" : "ready" },
+    { id: "later", booking_reference: "PW-DESK-LATER", guest_name: "Another Demo", room_id: "room201", room_number: "201", room_type_name: "Deluxe", arrival_date: "2026-12-17", departure_date: "2026-12-21", guests_count: 2, estimated_total_paise: 1000000, status: "confirmed", check_in_eligibility: "arrival_not_reached" },
+    { id: "third", booking_reference: "PW-DESK-OUT", guest_name: "Other Demo", room_id: "room101", room_number: "101", room_type_name: "Standard", arrival_date: "2026-12-16", departure_date: "2026-12-19", guests_count: 1, estimated_total_paise: 1050000, status: "checked_out" },
   ] } }));
+  await page.route("**/api/v1/hotels/*/rooms?**", (route) => route.fulfill({ json: { items: [
+    { id: "room101", number: "101", type_id: "standard", room_type_name: "Standard", operational_status: "dirty" },
+    { id: "room201", number: "201", type_id: "deluxe", room_type_name: "Deluxe", operational_status: "ready" },
+    { id: "room203", number: "203", type_id: "deluxe", room_type_name: "Deluxe", operational_status: "out_of_service" },
+  ] } }));
+  const portal = "http://127.0.0.1:3100/guest/access?hotel=banyan-courtyard-demo&room=201";
+  await page.route("**/api/v1/hotels/*/rooms/room201/qr", (route) => route.fulfill({ json: {
+    access_url: portal, svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 3"><path d="M0 0h1v1H0zM2 2h1v1H2z"/></svg>',
+  } }));
+  await page.route("**/api/v1/hotels/*/stays/fixture-stay/guest-session", (route) => route.fulfill({ status: 201, json: {
+    credential: `synthetic-code-${++accessCodes}`, expires_at: "2026-12-16T13:00:00Z", access_url: portal,
+  } }));
   await page.route("**/api/v1/public/banyan-courtyard-demo/availability?**", async (route) => {
     expect(new URL(route.request().url()).searchParams.get("arrival")).toBe("2026-12-16");
     await route.fulfill({ json: { available_rooms: [{ room_id: "205" }, { room_id: "206" }] } });
@@ -317,14 +339,41 @@ test("front-desk calendar narrows the desk list and checks the selected night", 
   await page.getByLabel("Email").fill("reception@stayos.example");
   await page.getByLabel("Password").fill("fixture-password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByText("PW-DESK-LATER")).toBeVisible();
-  const firstDay = page.getByRole("group", { name: "Select a reservation date" }).getByRole("button").first();
+  const timeline = page.getByRole("region", { name: "Room availability timeline" });
+  const first = timeline.getByRole("button", { name: /Inspect PW-DESK-TODAY/ });
+  const second = timeline.getByRole("button", { name: /Inspect PW-DESK-LATER/ });
+  await expect(first).toBeVisible();
+  expect(await first.evaluate((bar) => bar.style.gridColumnEnd)).toBe("3");
+  expect(await second.evaluate((bar) => bar.style.gridColumnStart)).toBe("3");
+  await page.getByRole("combobox", { name: "Room category" }).selectOption("deluxe");
+  await expect(timeline.getByRole("button", { name: /Inspect PW-DESK-OUT/ })).toHaveCount(0);
+  const firstDay = timeline.getByRole("button", { name: /1 in · 0 out/ }).first();
   await expect(firstDay).toContainText("1 in · 0 out");
   await firstDay.click();
   await expect(firstDay).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("PW-DESK-TODAY")).toBeVisible();
-  await expect(page.getByText("PW-DESK-LATER")).toHaveCount(0);
+  await expect(page.getByRole("table").getByText("PW-DESK-LATER")).toHaveCount(0);
   await expect(page.getByText(/2 rooms available for an overnight stay/)).toBeVisible();
+  await page.getByRole("combobox", { name: "Room category" }).selectOption("");
+  if (process.env.STAYOS_CAPTURE_REFINEMENT === "1") {
+    await page.screenshot({ path: "../docs/screenshots/reception-timeline.png" });
+  }
+  await first.click();
+  await expect(page.getByRole("heading", { name: "PW-DESK-TODAY · Room 201" })).toBeFocused();
+  await page.getByRole("button", { name: "Close details" }).click();
+  await page.getByRole("row", { name: /PW-DESK-TODAY/ }).getByRole("button", { name: "Check in" }).click();
+  const checkInError = page.getByRole("alert").filter({ hasText: "Room 201 is dirty" });
+  await expect(checkInError).toContainText("Ask housekeeping or maintenance");
+  await page.getByRole("row", { name: /PW-DESK-TODAY/ }).getByRole("button", { name: "Check in" }).click();
+  const access = page.getByLabel("Guest access", { exact: true });
+  await expect(access.getByText("synthetic-code-1")).toBeVisible();
+  await expect(access.getByRole("img", { name: "QR code for room 201" })).toBeVisible();
+  await expect(access.getByRole("link", { name: "Download room QR" })).toHaveAttribute("download", "room-201-qr.svg");
+  await expect(access.getByRole("link", { name: portal })).toHaveAttribute("href", portal);
+  await access.getByRole("button", { name: "Reissue access code" }).click();
+  await expect(access.getByText("synthetic-code-2")).toBeVisible();
+  await expect(access.getByText("synthetic-code-1")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
 test("maintenance role lands on Maintenance Queue and cannot view analytics or kitchen", async ({

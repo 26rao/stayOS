@@ -91,11 +91,11 @@ function stayDate(days: number, isDemo: boolean): string {
   return d.toISOString().slice(0, 10);
 }
 
-function demoRoomImage(roomTypeName: string) {
-  if (roomTypeName.toLowerCase() === "courtyard suite") return "/demo/banyan-suite.webp";
-  const category = roomTypeName.toLowerCase().split(/\s+/)[0];
-  return category === "standard" || category === "deluxe" ? `/demo/banyan-${category}.webp` : null;
-}
+const demoRooms: Record<string, { image: string; description: string; amenities: string }> = {
+  standard: { image: "/demo/banyan-standard.webp", description: "A quiet courtyard retreat for a short stay.", amenities: "Wi-Fi · In-room dining" },
+  deluxe: { image: "/demo/banyan-deluxe.webp", description: "A larger room with space to unwind between outings.", amenities: "Wi-Fi · Courtyard access · In-room dining" },
+  "courtyard suite": { image: "/demo/banyan-suite.webp", description: "A spacious stay for families and small groups.", amenities: "Wi-Fi · Courtyard access · In-room dining" },
+};
 
 function formatMoney(paise: number, currency: string) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency, minimumFractionDigits: 0 }).format(paise / 100);
@@ -242,7 +242,9 @@ export default function PublicBookingPage() {
       setConfirmation(res);
     } catch (err) {
       if (err instanceof ApiError && err.status > 0 && err.status < 500) {
-        setBookingError(err.code === "room_unavailable" ? "This room is no longer available. Search again to find another room." : err.message);
+        setBookingError(err.code === "room_unavailable"
+          ? "This room is no longer available for your full stay. Search these dates again to choose another room."
+          : err.code === "idempotency_conflict" ? "This request conflicts with an earlier booking attempt. Check your previous confirmation before starting another booking." : err.message);
       } else {
         setBookingError("We couldn't verify your confirmation. Select Confirm reservation again to check the same request.");
       }
@@ -409,7 +411,7 @@ export default function PublicBookingPage() {
         )}
 
         {confirmation && (
-          <Card className="border-emerald-200 bg-emerald-50/70 p-6 sm:p-8">
+          <Card className="print-document border-emerald-200 bg-emerald-50/70 p-6 sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <Badge variant="success"><span aria-hidden="true" className="inline-block motion-safe:animate-[booking-confirmation_450ms_ease-out_both]">✓</span> Confirmed</Badge>
@@ -417,8 +419,7 @@ export default function PublicBookingPage() {
                   Reservation Confirmed
                 </h2>
                 <p className="mt-1 text-sm text-emerald-900">
-                  Your room at {confirmation.hotel_name} is reserved. Present
-                  this reference at reception upon arrival.
+                  Your room at {confirmation.hotel_name} is reserved. Bring this reference to reception on your arrival date. After check-in, reception will provide the room QR and a one-time guest portal code.
                 </p>
               </div>
               <div className="rounded-xl border border-emerald-300 bg-white px-4 py-3 text-right">
@@ -458,6 +459,7 @@ export default function PublicBookingPage() {
                 </dd>
               </div>
             </dl>
+            <Button type="button" variant="secondary" className="mt-4 print:hidden" onClick={() => window.print()}>Print booking confirmation</Button>
           </Card>
         )}
 
@@ -496,7 +498,7 @@ export default function PublicBookingPage() {
                   <legend className="sr-only">Choose an available room</legend>
                   {availability.available_rooms.map((room) => {
                     const selected = selectedRoomId === room.room_id;
-                    const image = isDemo ? demoRoomImage(room.room_type_name) : null;
+                    const presentation = isDemo ? demoRooms[room.room_type_name.toLowerCase()] : undefined;
                     return (
                       <label
                         key={room.room_id}
@@ -506,8 +508,8 @@ export default function PublicBookingPage() {
                             : "border-border-warm bg-surface hover:border-forest/40"
                         }`}
                       >
-                        {image && <span className="relative block aspect-[2/1] shrink-0 bg-forest-soft sm:aspect-auto sm:w-40">
-                          <Image src={image} alt="Illustrative room" fill sizes="(min-width: 640px) 160px, 100vw" className="object-cover" />
+                        {presentation && <span className="relative block aspect-[2/1] shrink-0 bg-forest-soft sm:aspect-auto sm:w-40">
+                          <Image src={presentation.image} alt={`${room.room_type_name} demo illustration`} fill sizes="(min-width: 640px) 160px, 100vw" className="object-cover" />
                           <span className="absolute bottom-2 left-2 rounded-control bg-forest px-2 py-1 text-[10px] text-white">Demo image</span>
                         </span>}
                         <div className="flex min-w-0 grow flex-wrap items-start justify-between gap-4 p-4">
@@ -530,6 +532,10 @@ export default function PublicBookingPage() {
                                 </Badge>
                               </div>
                               <p className="mt-2 text-xs text-ink-muted">Up to {room.capacity} guests</p>
+                              {presentation && <>
+                                <p className="mt-1 text-sm text-ink">{presentation.description}</p>
+                                <p className="mt-1 text-xs text-ink-muted">{presentation.amenities}</p>
+                              </>}
                             </div>
                           </div>
                           <div className="text-right">

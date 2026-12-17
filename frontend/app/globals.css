@@ -47,3 +47,24 @@ body {
   from { transform: translateY(0.2rem) scale(0.85); }
   to { transform: none; }
 }
+
+@media print {
+  body:has(.print-document) :not(.print-document, .print-document *, :has(.print-document)) {
+    display: none !important;
+  }
+
+  body:has(.print-document) :has(.print-document) {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    min-height: 0 !important;
+    max-width: none !important;
+  }
+
+  .print-document {
+    margin: 0 !important;
+    border: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+  }
+}

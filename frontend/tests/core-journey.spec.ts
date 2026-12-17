@@ -138,15 +138,28 @@ test("core StayOS user journey and generic login error hardening", async ({
             price_paise: 12500,
             available: true,
           },
+          { id: "demo-dosa", name: "Masala Dosa", price_paise: 29000, available: true },
+          { id: "demo-lassi", name: "Mango Lassi", price_paise: 19000, available: false },
         ],
       }),
     });
   });
+  let submittedOrders = 0;
+  const order = {
+    id: "fixture-order", status: "placed", total_paise: 29000, created_at: "2026-12-20T12:00:00Z",
+    items: [{ id: "fixture-line", menu_item_name: "Masala Dosa", quantity: 1, unit_price_snapshot: 29000, line_total_paise: 29000 }],
+  };
   await page.route("**/api/v1/guest/orders**", async (route) => {
+    if (route.request().method() === "POST") {
+      submittedOrders += 1;
+      expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+      expect(route.request().postDataJSON()).toEqual({ items: [{ menu_item_id: "demo-dosa", quantity: 1 }] });
+      return route.fulfill({ status: 201, json: order });
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ items: [] }),
+      body: JSON.stringify({ items: submittedOrders ? [{ ...order, status: "preparing" }] : [] }),
     });
   });
   await page.route("**/api/v1/guest/requests**", async (route) => {
@@ -239,6 +252,25 @@ test("core StayOS user journey and generic login error hardening", async ({
   await expect(page.getByText("The order was declined.")).toBeVisible();
   await expect(page.getByText("Room service order confirmed")).toHaveCount(0);
   expect(confirmedDining).toBe(true);
+
+  await guestNav.getByRole("link", { name: "Dining" }).click();
+  const diningImage = page.getByRole("img", { name: "Dosa, fruit and chai on a courtyard table" });
+  await expect(diningImage).toBeVisible();
+  await expect.poll(() => diningImage.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Add Mango Lassi" })).toBeDisabled();
+  await page.getByRole("group", { name: "Menu categories" }).getByRole("button", { name: "Breakfast" }).click();
+  await expect(page.getByRole("button", { name: "Add Mango Lassi" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add Masala Dosa" }).click();
+  await page.getByRole("button", { name: "Review order" }).click();
+  expect(submittedOrders).toBe(0);
+  await expect(page.getByRole("heading", { name: "Confirm your room service order" })).toBeVisible();
+  if (process.env.STAYOS_CAPTURE_REFINEMENT === "1") {
+    await page.locator("#dining").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "../docs/screenshots/guest-dining-mobile.png" });
+  }
+  await page.getByRole("button", { name: "Confirm order", exact: true }).click();
+  await expect(page.getByText("Your room service order has been sent to the kitchen.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Order progress" }).getByText("Preparing")).toHaveAttribute("aria-current", "step");
 
   // 4. Generic login error verification (must hide raw auth provider enumeration detail)
   await page.route("**/auth/v1/token**", async (route) => {

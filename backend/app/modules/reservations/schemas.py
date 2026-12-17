@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.modules.stays.schemas import CheckInEligibility
+
 ReservationStatusLiteral = Literal[
     "confirmed", "checked_in", "checked_out", "cancelled"
 ]
@@ -84,6 +86,7 @@ class ReservationOut(BaseModel):
     estimated_total_paise: int
     booking_reference: str
     stay_id: uuid.UUID | None = None
+    check_in_eligibility: CheckInEligibility | None = None
     created_at: datetime
     updated_at: datetime
 

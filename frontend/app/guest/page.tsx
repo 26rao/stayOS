@@ -1,8 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   IconBed,
@@ -26,6 +27,7 @@ import { useRealtimeSync } from "@/lib/useRealtimeSync";
 interface GuestMe {
   stay_id: string;
   hotel_name: string;
+  hotel_slug?: string;
   room_number: string;
   guest_name: string;
   arrival_date: string;
@@ -40,6 +42,25 @@ interface MenuItem {
   price_paise: number;
   available: boolean;
 }
+
+const DEMO_MENU_GROUPS = {
+  "Breakfast": ["Seasonal Fruit Bowl", "Banana Bread", "Eggs on Sourdough", "Coconut Granola", "Masala Dosa", "Steamed Idli", "Courtyard Poha", "Banyan Breakfast Thali"],
+  "Small plates & mains": ["Club Sandwich", "Vegetable Biryani", "Tomato Basil Soup", "Paneer Tikka", "Lemon Rice", "Dal Tadka", "Garden Salad", "Roasted Vegetable Toast"],
+  "Desserts": ["Coconut Rice Pudding", "Chocolate Pot"],
+  "Drinks": ["Masala Chai & Filter Coffee Combo", "Cardamom Chai", "Banyan Cold Brew", "Fresh Lime Soda", "Mango Lassi", "Ginger Cooler"],
+};
+
+function menuCategory(name: string, demo: boolean) {
+  if (!demo) return "Room service";
+  return Object.entries(DEMO_MENU_GROUPS).find(([, names]) => names.includes(name))?.[0] ?? "Room service";
+}
+
+const ORDER_STAGES = [
+  { label: "Received", statuses: ["placed", "accepted"] },
+  { label: "Preparing", statuses: ["preparing"] },
+  { label: "Ready", statuses: ["ready"] },
+  { label: "Delivered", statuses: ["delivered"] },
+];
 
 interface OrderItemOut {
   id: string;
@@ -231,6 +252,11 @@ export default function GuestHomePage() {
   const [requests, setRequests] = useState<ServiceRequestOut[]>([]);
   const [invoice, setInvoice] = useState<InvoiceOut | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [menuFilter, setMenuFilter] = useState("");
+  const [reviewOrder, setReviewOrder] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const orderKeys = useRef(new Map<string, string>());
+  const orderInFlight = useRef(false);
   const [reqCategory, setReqCategory] = useState("towels");
   const [reqPriority, setReqPriority] = useState("normal");
   const [reqDesc, setReqDesc] = useState("");
@@ -277,9 +303,14 @@ export default function GuestHomePage() {
     setInvoice(res);
   }, []);
 
+  const loadMenu = useCallback(async () => {
+    const result = await guestFetch<{ items: MenuItem[] }>("/api/v1/guest/menu?limit=100");
+    setMenu(result.items);
+  }, []);
+
   const syncGuestSnapshot = useCallback(async () => {
-    await Promise.all([loadOrders(), loadRequests(), loadInvoice()]);
-  }, [loadInvoice, loadOrders, loadRequests]);
+    await Promise.all([loadOrders(), loadRequests(), loadInvoice(), loadMenu()]);
+  }, [loadInvoice, loadMenu, loadOrders, loadRequests]);
 
   const realtimeStatus = useRealtimeSync({
     path: "/api/v1/ws/guest",
@@ -325,8 +356,10 @@ export default function GuestHomePage() {
   }, [loadPortal]);
 
   function updateQty(menuItemId: string, delta: number) {
+    setReviewOrder(false);
+    setOrderError(null);
     setCart((prev) => {
-      const next = (prev[menuItemId] ?? 0) + delta;
+      const next = Math.min(50, (prev[menuItemId] ?? 0) + delta);
       if (next <= 0) {
         const copy = { ...prev };
         delete copy[menuItemId];
@@ -336,38 +369,44 @@ export default function GuestHomePage() {
     });
   }
 
-  const cartEntries = Object.entries(cart).filter(([, q]) => q > 0);
-  const cartTotalPaise = cartEntries.reduce((acc, [id, qty]) => {
-    const item = menu.find((m) => m.id === id);
-    return acc + (item ? item.price_paise * qty : 0);
-  }, 0);
+  const cartEntries = Object.entries(cart).sort(([a], [b]) => a.localeCompare(b));
+  const cartLines = cartEntries.map(([id, quantity]) => ({ id, quantity, item: menu.find((entry) => entry.id === id) }));
+  const cartTotalPaise = cartLines.reduce((total, line) => total + (line.item?.price_paise ?? 0) * line.quantity, 0);
+  const unavailableCart = cartLines.some((line) => !line.item?.available);
+  const isDemoDining = guest?.hotel_slug === "banyan-courtyard-demo";
+  const categories = Array.from(new Set(menu.map((item) => menuCategory(item.name, isDemoDining))));
+  const visibleMenu = menu.filter((item) => !menuFilter || menuCategory(item.name, isDemoDining) === menuFilter);
 
   async function handlePlaceOrder() {
-    if (cartEntries.length === 0) return;
+    if (!reviewOrder || unavailableCart || !cartEntries.length || orderInFlight.current) return;
     setPlacing(true);
-    setError(null);
+    setOrderError(null);
     setServiceNotice(null);
+    orderInFlight.current = true;
+    const body = JSON.stringify({
+      items: cartEntries.map(([menu_item_id, quantity]) => ({ menu_item_id, quantity })),
+    });
+    const key = orderKeys.current.get(body) ?? (crypto.randomUUID?.() ?? String(Date.now()) + Math.random());
+    orderKeys.current.set(body, key);
     try {
-      const idemKey =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random()}`;
-      await guestFetch<OrderOut>("/api/v1/guest/orders", {
+      const placed = await guestFetch<OrderOut>("/api/v1/guest/orders", {
         method: "POST",
-        headers: { "Idempotency-Key": idemKey },
-        body: JSON.stringify({
-          items: cartEntries.map(([menu_item_id, quantity]) => ({
-            menu_item_id,
-            quantity,
-          })),
-        }),
+        headers: { "Idempotency-Key": key },
+        body,
       });
+      orderKeys.current.delete(body);
+      setOrders((items) => [placed, ...items.filter((item) => item.id !== placed.id)]);
       setCart({});
+      setReviewOrder(false);
       setServiceNotice("Your room service order has been sent to the kitchen.");
-      await Promise.all([loadOrders(), loadInvoice()]);
+      void Promise.allSettled([loadOrders(), loadMenu(), loadInvoice()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not place order");
+      setOrderError(err instanceof ApiError && (err.status === 0 || err.status >= 500)
+        ? "We couldn't confirm your order. Retry with the same cart to check the original request."
+        : err instanceof Error ? err.message : "Could not place order");
+      if (err instanceof ApiError && err.status === 409) void loadMenu().catch(() => undefined);
     } finally {
+      orderInFlight.current = false;
       setPlacing(false);
     }
   }
@@ -782,77 +821,69 @@ export default function GuestHomePage() {
                 <IconUtensils className="h-5 w-5 text-forest" />
               </div>
 
+              {isDemoDining && (
+                <figure className="mt-4 overflow-hidden rounded-panel border border-border-warm">
+                  <div className="relative aspect-[2.55/1]">
+                    <Image src="/demo/banyan-dining.webp" alt="Dosa, fruit and chai on a courtyard table" fill sizes="(min-width: 1024px) 720px, 90vw" className="object-cover" />
+                  </div>
+                  <figcaption className="bg-ivory px-3 py-1.5 text-xs text-ink-muted">Illustrative demo dining image</figcaption>
+                </figure>
+              )}
+              <p className="mt-3 text-xs text-ink-muted">Ask reception about dietary requirements or allergens before placing an order.</p>
+              {categories.length > 1 && (
+                <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Menu categories">
+                  {["", ...categories].map((group) => (
+                    <Button key={group} type="button" size="sm" variant={menuFilter === group ? "primary" : "secondary"} aria-pressed={menuFilter === group}
+                      onClick={() => setMenuFilter(group)}>{group || "All"}</Button>
+                  ))}
+                </div>
+              )}
               {menu.length === 0 ? (
                 <div className="mt-4">
-                  <EmptyState
-                    title="Menu temporarily unavailable"
-                    description="Room service items will appear here once active."
-                  />
+                  <EmptyState title="Menu temporarily unavailable" description="Room service items will appear here once active." />
                 </div>
               ) : (
-                <ul className="mt-4 divide-y divide-border-warm">
-                  {menu.map((item) => {
+                <ul className="mt-3 divide-y divide-border-warm">
+                  {visibleMenu.map((item) => {
                     const qty = cart[item.id] ?? 0;
                     return (
-                      <li
-                        key={item.id}
-                        className="flex items-center justify-between gap-4 py-3 text-sm"
-                      >
+                      <li key={item.id} className="flex items-center justify-between gap-4 py-3 text-sm">
                         <div>
-                          <p className="font-medium text-ink">
-                            {item.name}{" "}
-                            {!item.available && (
-                              <Badge variant="neutral" className="ml-1">
-                                Unavailable
-                              </Badge>
-                            )}
-                          </p>
-                          <p className="text-xs text-ink-muted">
-                            ₹{(item.price_paise / 100).toFixed(0)}
-                          </p>
+                          <p className="font-medium text-ink">{item.name} {!item.available && <Badge variant="neutral">Unavailable</Badge>}</p>
+                          <p className="mt-0.5 text-xs text-ink-muted">{GUEST_AMOUNT.format(item.price_paise / 100)}</p>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            aria-label={`Remove ${item.name}`}
-                            onClick={() => updateQty(item.id, -1)}
-                            disabled={qty === 0}
-                            className="h-8 w-8 rounded-lg border border-border-warm bg-surface text-sm font-medium disabled:opacity-40 cursor-pointer"
-                          >
-                            -
-                          </button>
-                          <span className="w-5 text-center text-sm font-semibold">
-                            {qty}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Add ${item.name}`}
-                            onClick={() => updateQty(item.id, 1)}
-                            disabled={!item.available}
-                            className="h-8 w-8 rounded-lg border border-border-warm bg-surface text-sm font-medium disabled:opacity-40 cursor-pointer"
-                          >
-                            +
-                          </button>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Button type="button" size="sm" variant="secondary" aria-label={"Remove " + item.name} onClick={() => updateQty(item.id, -1)} disabled={qty === 0 || placing}>−</Button>
+                          <span className="w-5 text-center font-semibold">{qty}</span>
+                          <Button type="button" size="sm" variant="secondary" aria-label={"Add " + item.name} onClick={() => updateQty(item.id, 1)} disabled={!item.available || qty >= 50 || placing}>+</Button>
                         </div>
                       </li>
                     );
                   })}
                 </ul>
               )}
-
               {cartEntries.length > 0 && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest/20 bg-forest-soft/60 p-4">
-                  <p className="text-sm font-semibold text-ink">
-                    Order total: ₹{(cartTotalPaise / 100).toFixed(0)}
-                  </p>
-                  <Button
-                    type="button"
-                    onClick={handlePlaceOrder}
-                    disabled={placing}
-                  >
-                    {placing ? "Placing order..." : "Place order"}
-                  </Button>
-                </div>
+                <section aria-label="Room service cart" className="mt-4 space-y-3 rounded-panel border border-forest/20 bg-forest-soft p-4">
+                  <h3 className="font-semibold text-forest">{reviewOrder ? "Confirm your room service order" : "Your cart"}</h3>
+                  <ul className="space-y-1 text-sm">
+                    {cartLines.map(({ id, item, quantity }) => (
+                      <li key={id} className="flex justify-between gap-2">
+                        <span>{quantity}× {item?.name ?? "Unavailable item"}</span>
+                        {item && <span>{GUEST_AMOUNT.format(item.price_paise * quantity / 100)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  {reviewOrder && <p className="text-sm text-ink-muted">Confirmed orders are charged to your room folio.</p>}
+                  {unavailableCart && <p role="status" className="text-sm text-[#773631]">Remove unavailable items before ordering.</p>}
+                  {orderError && <ErrorBanner message={orderError} />}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-forest/15 pt-3">
+                    <strong>{GUEST_AMOUNT.format(cartTotalPaise / 100)}</strong>
+                    {reviewOrder ? <div className="flex gap-2">
+                      <Button type="button" variant="secondary" disabled={placing} onClick={() => setReviewOrder(false)}>Edit order</Button>
+                      <Button type="button" onClick={() => void handlePlaceOrder()} disabled={placing || unavailableCart}>{placing ? "Confirming…" : "Confirm order"}</Button>
+                    </div> : <Button type="button" disabled={unavailableCart} onClick={() => setReviewOrder(true)}>Review order</Button>}
+                  </div>
+                </section>
               )}
             </Card>
 
@@ -975,8 +1006,9 @@ export default function GuestHomePage() {
                   </p>
                 ) : (
                   <ul className="mt-3 space-y-2.5">
-                    {orders.map((order) => (
-                      <li
+                    {orders.map((order) => {
+                      const stage = ORDER_STAGES.findIndex((step) => step.statuses.includes(order.status));
+                      return <li
                         key={order.id}
                         className="rounded-xl border border-border-warm bg-ivory/60 p-3 text-sm"
                       >
@@ -991,8 +1023,14 @@ export default function GuestHomePage() {
                             .map((i) => `${i.quantity}× ${i.menu_item_name}`)
                             .join(", ")}
                         </p>
-                      </li>
-                    ))}
+                        {stage >= 0 && (
+                          <ol className="mt-3 grid grid-cols-2 gap-1 text-xs sm:grid-cols-4" aria-label="Order progress">
+                            {ORDER_STAGES.map((step, index) => <li key={step.label} aria-current={index === stage ? "step" : undefined}
+                              className={"rounded-control border px-2 py-1 " + (index <= stage ? "border-forest/15 bg-forest-soft text-forest" : "border-border-warm text-ink-muted")}>{step.label}</li>)}
+                          </ol>
+                        )}
+                      </li>;
+                    })}
                   </ul>
                 )}
               </Card>
@@ -1001,13 +1039,15 @@ export default function GuestHomePage() {
             {/* Stay Invoice & Hotel Guide */}
             <div className="grid gap-6 md:grid-cols-2">
               {invoice && (
-                <Card id="invoice" className="scroll-mt-24 p-5 sm:p-6">
+                <Card id="invoice" className="print-document scroll-mt-24 p-5 sm:p-6">
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-semibold text-ink">
                       Stay Invoice
                     </h2>
                     <Badge variant="neutral">{invoice.status}</Badge>
                   </div>
+                  <p className="mt-1 text-sm text-ink-muted">{guest.hotel_name} · Room {guest.room_number} · {guest.booking_reference}</p>
+                  <Button type="button" className="print:hidden mt-2" size="sm" variant="secondary" onClick={() => window.print()}>Print itemized invoice</Button>
                   <ul className="mt-3 divide-y divide-border-warm text-sm">
                     {invoice.lines.map((line) => (
                       <li key={line.id} className="flex justify-between py-2">
@@ -1019,6 +1059,7 @@ export default function GuestHomePage() {
                     ))}
                   </ul>
                   <div className="mt-3 flex justify-between border-t border-border-warm pt-3 text-sm font-semibold text-ink">
+                    <span>Total {GUEST_AMOUNT.format(invoice.total_paise / 100)}</span>
                     <span>
                       Paid {GUEST_AMOUNT.format(invoice.paid_paise / 100)}
                     </span>
