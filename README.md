@@ -26,13 +26,17 @@ Direct booking, guest services and day-to-day operations for independent hotels.
 
 ## Product Preview
 
-The desktop landing screenshot was captured on the live Vercel deployment. The other views show the running app with synthetic API fixtures. The Banyan Courtyard is fictional and its property imagery is illustrative.
+The desktop landing and mobile booking screenshots were captured on live Vercel. Reception and dining show the deployed interface with synthetic API fixtures. The Banyan Courtyard is fictional and its property imagery is illustrative.
 
 ![StayOS public landing page on desktop](docs/screenshots/landing-desktop.png)
 
 | Public Landing (Mobile) | Public Booking (Mobile) |
 | :---: | :---: |
 | ![StayOS landing page on mobile](docs/screenshots/landing-mobile.png) | ![StayOS booking portal on mobile](docs/screenshots/booking-mobile.png) |
+
+| Reception Timeline | Guest Dining (Mobile) |
+| :---: | :---: |
+| ![Room-by-room reception timeline with reservation bars and room readiness](docs/screenshots/reception-timeline.png) | ![Mobile guest dining menu and room service review](docs/screenshots/guest-dining-mobile.png) |
 
 | Manager Hub (Tablet) | Owner Overview (Desktop) |
 | :---: | :---: |
@@ -46,7 +50,7 @@ Guests can book directly, open a secure stay portal at check-in and request serv
 
 The hosted demo is backed by synthetic records for The Banyan Courtyard, a fictional property with 12 rooms in three categories. The published walkthrough covers booking, the checked-in guest portal and six staff roles. [Demo walkthrough and account setup](docs/premium-demo.md)
 
-The current application build is deployed to Vercel and Render. Four QStash schedules are registered. A real signed delivery recovered on retry and persisted four low-stock alerts. A repeated delivery created zero duplicates. [Release verification](PROGRESS.md#public-release-verification-on-2026-12-17)
+The hospitality refinement is deployed to Vercel and Render. Four QStash schedules are active. Hosted health, PostgreSQL and Redis readiness, credentialed CORS, and the deployed browser flows were verified. [Release verification](PROGRESS.md#hospitality-refinement-release)
 
 ## Features
 
@@ -55,8 +59,8 @@ The current application build is deployed to Vercel and Render. Four QStash sche
 | **Agentic AI** | LangGraph orchestration, multi-intent reasoning, and authorized tool execution |
 | **Hybrid RAG** | Hotel-specific knowledge retrieval using pgvector, full-text search, and RRF |
 | **Automation Agents** | Automated task allocation, reminders, escalations, and inventory alerts |
-| **Reservations** | Real-time availability, concurrency-safe bookings, check-in and checkout |
-| **Guest Experience** | Secure QR access, AI concierge, room service, and request tracking |
+| **Reservations** | Room-by-room timeline, concurrency-safe booking, check-in eligibility, and printable confirmations |
+| **Guest Experience** | Room QR and one-time access codes, AI concierge, room service review, request tracking, and printable folios |
 | **Live Operations** | Real-time kitchen, housekeeping, and maintenance dashboards |
 | **Billing & Inventory** | Consolidated invoices, atomic stock deductions, and sandbox payments |
 | **Business Intelligence** | Occupancy, ADR, RevPAR, revenue, and operational analytics |
