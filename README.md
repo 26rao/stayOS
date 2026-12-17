@@ -44,7 +44,7 @@ These screenshots show the running app on desktop, tablet and mobile with synthe
 
 Guests can book directly, open a secure stay portal at check-in and request services. Front desk, kitchen, housekeeping and maintenance use role-scoped queues. Managers coordinate the shift, and owners can review revenue, room nights and response times.
 
-The hosted Vercel and Render demo serves the released `main` build. The premium product screenshots and seed runbook describe the feature-branch build. [Demo setup and approval checklist](docs/premium-demo.md)
+The hosted demo is backed by synthetic records for The Banyan Courtyard, a fictional property with 12 rooms in three categories. The published walkthrough covers booking, the checked-in guest portal and six staff roles. [Demo walkthrough and account setup](docs/premium-demo.md)
 
 ## Features
 
@@ -231,7 +231,7 @@ npx playwright test
 ```
 
 - **Mocked browser verification.** The premium production build passed all 10 Playwright tests, including role routing, booking retries, and the guest journey with synthetic fixtures.
-- **Hosted verification.** Render health, PostgreSQL and Redis readiness, credentialed CORS, and public booking availability were checked against the live services. Authenticated demo workflows require the hosted role memberships and seeded stays.
+- **Hosted verification.** Render health, PostgreSQL and Redis readiness, credentialed CORS, public availability, six role memberships and the hosted seed replay were checked. Interactive staff and guest walkthroughs require operator-held demo accounts and a fresh guest QR credential.
 - **Live model verification.** An isolated PostgreSQL smoke test used real Groq inference and FastEmbed hybrid retrieval to answer one fictional policy question with a citation. See [PROGRESS.md](PROGRESS.md) for the release checks and environment limits.
 
 ## Repository Structure
