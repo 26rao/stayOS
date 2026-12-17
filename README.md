@@ -46,6 +46,8 @@ Guests can book directly, open a secure stay portal at check-in and request serv
 
 The hosted demo is backed by synthetic records for The Banyan Courtyard, a fictional property with 12 rooms in three categories. The published walkthrough covers booking, the checked-in guest portal and six staff roles. [Demo walkthrough and account setup](docs/premium-demo.md)
 
+The current application build is deployed to Vercel and Render. Four QStash schedules are registered. A real signed delivery recovered on retry and persisted four low-stock alerts. A repeated delivery created zero duplicates. [Release verification](PROGRESS.md#public-release-verification-on-2026-12-17)
+
 ## Features
 
 | Capability | Description |
@@ -233,6 +235,8 @@ npx playwright test
 - **Mocked browser verification.** The premium production build passed all 10 Playwright tests, including role routing, booking retries, and the guest journey with synthetic fixtures.
 - **Hosted verification.** Render health, PostgreSQL and Redis readiness, credentialed CORS, public availability, booking retries, six role memberships and the seed replay were checked. The signed-in staff and guest walkthrough uses operator-held passwords and a fresh guest QR credential.
 - **Live model verification.** The public booking assistant used Groq `openai/gpt-oss-120b` and the hosted policy index to answer a breakfast question with a citation. The local evaluation and this hosted smoke cover different environments. [Release evidence and limits](PROGRESS.md)
+
+The free Render service can cold start. Signed-in staff workflows, mobile QR exchange, paid-action confirmation and authenticated WebSocket updates still need a hosted walkthrough. The seeded payments are demo records. [Signed-in verification steps](docs/premium-demo.md#signed-in-live-walkthrough)
 
 ## Repository Structure
 
