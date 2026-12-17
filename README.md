@@ -26,7 +26,7 @@ Direct booking, guest services and day-to-day operations for independent hotels.
 
 ## Product Preview
 
-These screenshots show the running app on desktop, tablet and mobile with synthetic API fixtures. The Banyan Courtyard is fictional and its property imagery is illustrative.
+The desktop landing screenshot was captured on the live Vercel deployment. The other views show the running app with synthetic API fixtures. The Banyan Courtyard is fictional and its property imagery is illustrative.
 
 ![StayOS public landing page on desktop](docs/screenshots/landing-desktop.png)
 
@@ -231,8 +231,8 @@ npx playwright test
 ```
 
 - **Mocked browser verification.** The premium production build passed all 10 Playwright tests, including role routing, booking retries, and the guest journey with synthetic fixtures.
-- **Hosted verification.** Render health, PostgreSQL and Redis readiness, credentialed CORS, public availability, six role memberships and the hosted seed replay were checked. Interactive staff and guest walkthroughs require operator-held demo accounts and a fresh guest QR credential.
-- **Live model verification.** An isolated PostgreSQL smoke test used real Groq inference and FastEmbed hybrid retrieval to answer one fictional policy question with a citation. See [PROGRESS.md](PROGRESS.md) for the release checks and environment limits.
+- **Hosted verification.** Render health, PostgreSQL and Redis readiness, credentialed CORS, public availability, booking retries, six role memberships and the seed replay were checked. The signed-in staff and guest walkthrough uses operator-held passwords and a fresh guest QR credential.
+- **Live model verification.** The public booking assistant used Groq `openai/gpt-oss-120b` and the hosted policy index to answer a breakfast question with a citation. The local evaluation and this hosted smoke cover different environments. [Release evidence and limits](PROGRESS.md)
 
 ## Repository Structure
 

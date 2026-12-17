@@ -115,7 +115,7 @@ def verify_qstash_signature(
         .rstrip("=")
     )
     if not isinstance(body_claim, str) or not hmac.compare_digest(
-        body_claim, expected_digest
+        body_claim.removesuffix("="), expected_digest
     ):
         raise AppError(
             401,

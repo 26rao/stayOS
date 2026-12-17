@@ -14,10 +14,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import Settings
+from app.core.errors import AppError
 from app.core.security import reset_rate_limiter
 from app.db.session import get_db
 from app.main import app
 from app.modules.automation.models import Notification
+from app.modules.automation.qstash import verify_qstash_signature
 from app.modules.hotels.models import Hotel, Room, RoomType
 from app.modules.orders.models import InventoryItem
 from app.modules.operations.models import StaffTask
@@ -42,13 +44,14 @@ def _sign_qstash_jwt(
     raw_body: bytes = b"{}",
     iss: str = "Upstash",
     exp_delta_seconds: int = 120,
+    padded_body_digest: bool = False,
 ) -> str:
     now = datetime.now(timezone.utc)
-    body_digest = (
-        base64.urlsafe_b64encode(hashlib.sha256(raw_body).digest())
-        .decode("ascii")
-        .rstrip("=")
+    body_digest = base64.urlsafe_b64encode(hashlib.sha256(raw_body).digest()).decode(
+        "ascii"
     )
+    if not padded_body_digest:
+        body_digest = body_digest.removesuffix("=")
     return jwt.encode(
         {
             "iss": iss,
@@ -60,6 +63,23 @@ def _sign_qstash_jwt(
         secret,
         algorithm="HS256",
     )
+
+
+@pytest.mark.parametrize("padded", [False, True])
+def test_qstash_body_digest_padding_preserves_raw_body_verification(
+    padded: bool,
+) -> None:
+    secret = "test-qstash-signing-key-32-characters"
+    base_url = "https://demo.stayos.example"
+    path = "/api/v1/internal/qstash/low-stock"
+    url = f"{base_url}{path}"
+    settings = Settings(qstash_current_signing_key=secret, backend_public_url=base_url)
+    signature = _sign_qstash_jwt(secret, sub=url, padded_body_digest=padded)
+    request = {"request_url": url, "request_path": path, "settings": settings}
+
+    assert verify_qstash_signature(signature, raw_body=b"{}", **request)["sub"] == url
+    with pytest.raises(AppError, match="body digest mismatch"):
+        verify_qstash_signature(signature, raw_body=b"{ }", **request)
 
 
 def test_fastembed_384_real_embeddings_and_non_mixing_version_isolation(
