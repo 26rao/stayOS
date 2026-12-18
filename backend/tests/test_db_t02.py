@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import get_settings
 from app.core.connections import build_db_engine
+from app.db.premium_demo_seed import database_identity
 from app.db.seed import seed_hotels_and_rooms
 from app.modules.hotels.models import Hotel, Room, RoomType
 
@@ -18,7 +19,7 @@ def _get_test_db_url() -> str:
     test_url = settings.normalized_test_database_url
     if not test_url:
         pytest.skip("TEST_DATABASE_URL is not configured")
-    if test_url == settings.normalized_database_url:
+    if settings.normalized_database_url and database_identity(test_url) == database_identity(settings.normalized_database_url):
         pytest.fail("TEST_DATABASE_URL must be distinct from DATABASE_URL")
     return test_url
 
@@ -43,7 +44,7 @@ def _reset_schema_to_empty(engine) -> None:
     with engine.begin() as conn:
         conn.execute(
             text(
-                "DROP TABLE IF EXISTS agent_actions, agent_runs, document_chunks, knowledge_documents, feedbacks, feedback_tokens, audit_logs, payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
+                "DROP TABLE IF EXISTS agent_actions, agent_runs, document_chunks, knowledge_documents, feedbacks, feedback_tokens, audit_logs, payments, invoice_lines, invoices, notifications, outbox_events, staff_tasks, service_requests, order_items, orders, recipes, inventory_movements, inventory_items, menu_items, guest_sessions, stays, reservations, booking_groups, guests, memberships, rooms, room_types, hotels, alembic_version CASCADE"
             )
         )
 
@@ -56,7 +57,7 @@ def test_alembic_upgrade_from_empty_db_and_roundtrip(test_engine) -> None:
     command.upgrade(cfg, "head")
 
     tables = set(inspect(test_engine).get_table_names())
-    assert {"hotels", "room_types", "rooms", "alembic_version"}.issubset(tables)
+    assert {"hotels", "room_types", "rooms", "booking_groups", "alembic_version"}.issubset(tables)
 
     # Verify latest migration downgrade -> upgrade round-trip cleanly too
     command.downgrade(cfg, "-1")
