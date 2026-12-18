@@ -267,7 +267,8 @@ def test_assistant_recovers_prepares_and_requires_same_conversation_confirmation
 
     monkeypatch.setattr("app.agents.router.get_settings", lambda: Settings(agent_provider="fake", rag_provider="fake"))
     monkeypatch.setitem(app.dependency_overrides, get_db, test_db)
-    client = TestClient(app)
+    # Keep this conversation's Redis rate-limit counters separate from other tests.
+    client = TestClient(app, client=("192.0.2.70", 50000))
     path = f"/api/v1/public/{slug}/assistant/messages"
     search = client.post(path, json={"message": f"Find a group stay from {start} to {end} for 4 guests"})
     assert search.status_code == 200
