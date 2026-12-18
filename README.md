@@ -50,7 +50,7 @@ Guests can book directly, open a secure stay portal at check-in and request serv
 
 The hosted demo is backed by synthetic records for The Banyan Courtyard, a fictional property with 12 rooms in three categories. The published walkthrough covers booking, the checked-in guest portal and six staff roles. [Demo walkthrough and account setup](docs/premium-demo.md)
 
-The hospitality refinement is deployed to Vercel and Render. Four QStash schedules are active. Hosted health, PostgreSQL and Redis readiness, credentialed CORS, and the deployed browser flows were verified. [Release verification](PROGRESS.md#hospitality-refinement-release)
+Reservation recovery is deployed to Vercel and Render. Guests can compare multi-room stays, eligible extra beds, nearby dates, and itineraries with one room transfer. Four QStash schedules are active. [Release verification](PROGRESS.md#reservation-recovery-release)
 
 ## Features
 
@@ -59,7 +59,7 @@ The hospitality refinement is deployed to Vercel and Render. Four QStash schedul
 | **Agentic AI** | LangGraph orchestration, multi-intent reasoning, and authorized tool execution |
 | **Hybrid RAG** | Hotel-specific knowledge retrieval using pgvector, full-text search, and RRF |
 | **Automation Agents** | Automated task allocation, reminders, escalations, and inventory alerts |
-| **Reservations** | Room-by-room timeline, concurrency-safe booking, check-in eligibility, and printable confirmations |
+| **Reservations** | Availability recovery, atomic group booking, a room-by-room timeline, check-in eligibility, and printable confirmations |
 | **Guest Experience** | Room QR and one-time access codes, AI concierge, room service review, request tracking, and printable folios |
 | **Live Operations** | Real-time kitchen, housekeeping, and maintenance dashboards |
 | **Billing & Inventory** | Consolidated invoices, atomic stock deductions, and sandbox payments |

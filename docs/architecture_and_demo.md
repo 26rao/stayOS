@@ -73,7 +73,8 @@
 
 - **Modular Monolith first**: Single FastAPI deployment organized by domain module (`hotels`, `auth`, `reservations`, `stays`, `orders`, `operations`, `billing`, `analytics`, `realtime`, `rag`, `agents`) keeps transactional boundaries simple while preserving clean interfaces.
 - **Database integrity as final arbiter**: PostgreSQL `btree_gist` exclusion constraints prevent overlapping room bookings and `SELECT ... FOR UPDATE` in deterministic item ID order prevents negative kitchen inventory under concurrency.
-- **Transactional Outbox + Redis Pub/Sub**: Business writes and `outbox_events` commit in the same SQL transaction before Celery publishes minimal ID-only events over Redis, ensuring reliable delivery without leaking PII on WebSockets.
+- **Transactional outbox and Redis Pub/Sub.** Business writes and `outbox_events` commit together. The hosted API publishes minimal events inline, and signed QStash jobs sweep the outbox to recover pending deliveries. WebSockets carry event IDs and state changes.
+- **Group booking and reservation recovery.** The public options API and booking assistant read the same tenant-scoped availability and pricing engine. Checkout locks rooms in stable order, and extra-bed bookings also lock the hotel's shared inventory policy. PostgreSQL exclusion constraints still apply to each room and date range. One `booking_groups` row links the room reservations and owns the retry key. Check-in, QR credentials, cancellations and folios operate on individual room reservations. [Hosted demo and verified quotes](premium-demo.md#reservation-recovery-dry-run)
 - **Permissioned, Confirmation-Gated AI**: RAG never overrides live prices/availability, tool calls execute existing service functions under verified actor/hotel scope (8-call budget, strict Pydantic args), and paid actions require explicit UI confirmation bound to action ID & payload hash.
 
 ---

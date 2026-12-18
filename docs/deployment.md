@@ -192,6 +192,14 @@ Never run local Celery Beat while QStash schedules are also active against the s
 
 ---
 
+## Reservation migration recovery
+
+Before releasing migrations `0014` and `0015`, take a private custom-format PostgreSQL backup of the application `public` schema. Record its SHA-256 and verify the archive listing and that `pg_restore` can read the entire archive. Keep the backup outside Git. Supabase Auth and other managed schemas are outside this archive, and these migrations operate on application tables. [PostgreSQL backup guide](https://www.postgresql.org/docs/18/app-pgdump.html)
+
+If startup fails, check Render logs and `alembic current` before retrying. Each revision is transactional, so an interrupted upgrade can leave the recorded revision at `0013` or `0014`. Resolve the error and apply the remaining additive revision. If application rollback is needed, use the previous compatible build while retaining the schema and any new bookings. A schema downgrade after group bookings have started would discard their group links.
+
+If recovery requires the archive, restore to a fresh isolated PostgreSQL database with matching pgvector and `btree_gist` dependencies. Use `pg_restore --exit-on-error --single-transaction --no-owner --no-privileges` and supply the connection through the operator's private PostgreSQL configuration. Verify the revision, historical pricing, reservation and stay relationships, invoice and payment totals, and memberships before an approved switchover. Preserve writes made after the backup and account for the production Auth project when choosing a recovery target. [PostgreSQL restore guide](https://www.postgresql.org/docs/18/app-pgrestore.html)
+
 ## 6. Troubleshooting
 
 | Symptom | Cause | Fix |

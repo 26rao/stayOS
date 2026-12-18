@@ -100,16 +100,17 @@ Use the [live frontend](https://stay-os-eight.vercel.app/) and sign in with the 
 
 ## Reservation recovery dry run
 
-The read-only `stayos-dev` audit on December 18, 2026 found Standard rooms at ₹3,500 for two guests, Deluxe at ₹5,500 for three, and Courtyard Suite at ₹7,250 for four. It found the following examples in existing inventory. Run a fresh search before a walkthrough because room availability changes.
+Use the [live booking page](https://stay-os-eight.vercel.app/booking/banyan-courtyard-demo). These quotes came from the hosted inventory on December 18, 2026. Run a fresh search before a walkthrough because availability changes.
 
-| Example | Hotel-local dates | Verified inventory and indicative total |
+| Example | Requested hotel-local dates | Verified quote |
 | --- | --- | --- |
-| Four guests across two rooms | December 30, 2026 to January 1, 2027 | Standard 102 and 104 at ₹14,000 combined |
-| Four guests with one transfer | December 22 to 31, 2026 | Courtyard Suite 205 through December 27, then 206 at ₹65,250 combined |
-| Proposed extra-bed example | December 30, 2026 to January 1, 2027 | Deluxe 202 was free. With the proposed ₹800 nightly extra bed, the total would be ₹12,600. |
+| Four guests across two rooms | December 30, 2026 to January 1, 2027 | Two Standard rooms, ₹14,000 total |
+| Four guests with an extra bed | December 30, 2026 to January 1, 2027 | One Deluxe room with one extra bed, ₹12,600 total |
+| Nearby dates for 16 guests | December 18–20, 2026 | Closest option December 20–22, six rooms, ₹53,200 total |
+| Four guests with one transfer | December 18, 2026 to January 1, 2027 | Two contiguous Deluxe segments, transfer December 20, ₹88,200 total |
 
-The group and split examples need no seed records. Migrations `0014` and `0015` add group records and booking policies. The approved deployment process must apply them before enabling the new routes. The migrations default extra-bed limits and inventory to zero and set a 90-night maximum stay. Existing room capacity and historical rates keep their original values.
+The hosted database is on Alembic `0015`. The Banyan Courtyard has two shared extra beds. Each eligible Deluxe room can accept one bed at ₹800 per night, for a maximum of four guests. A quote needs bed stock for the entire stay. The maximum stay is 90 nights and nearby dates are searched within seven days of the requested arrival.
 
-After explicit approval, use an owner session to `PUT /api/v1/hotels/{hotel_id}/booking-policy` with `{"max_stay_nights":90,"extra_bed_stock":2}`. Use `PUT /api/v1/hotels/{hotel_id}/room-types/{type_id}/extra-bed-policy` for the Deluxe category with `{"maximum_occupancy":4,"extra_bed_limit":1,"extra_bed_rate_paise":80000}`. Get the category ID from the tenant-scoped room-type list. Standard and Courtyard Suite need no changes. This proposal changes one hotel policy and one category policy. It creates no reservations or historical price changes. The flexible-date window defaults to seven days in either direction and can be set with `BOOKING_FLEXIBLE_DAYS` from zero to fourteen.
+Select an option to compare nights, room allocations and the backend quote at checkout review. Ask the booking assistant to recommend rooms for four guests on the cross-year dates. The live Groq smoke returned the same two-room quote as the availability API. Stop at checkout review for a read-only demo.
 
-Search for four guests on one of the audited ranges. Compare the nights, room allocations and total before selecting an option. A split stay requires a room change, and reception should confirm luggage and room readiness at the transfer. Reception can search by the shared group reference. Guest credentials, check-in and folios remain scoped to the individual room reservation.
+For an authorized booking, reception can retrieve the room reservations by their shared group reference. Guest credentials, cancellation, check-in and folios operate per room. Agree on luggage handling and room readiness for a transfer. [Release verification](../PROGRESS.md#reservation-recovery-release)
