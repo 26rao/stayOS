@@ -23,6 +23,10 @@ ROOM_STATUSES = ("ready", "dirty", "out_of_service")
 
 class Hotel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "hotels"
+    __table_args__ = (
+        CheckConstraint("extra_bed_stock BETWEEN 0 AND 100", name="extra_bed_stock_valid"),
+        CheckConstraint("max_stay_nights BETWEEN 1 AND 365", name="max_stay_nights_valid"),
+    )
 
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     slug: Mapped[str] = mapped_column(String(80), nullable=False, unique=True)
@@ -44,6 +48,8 @@ class Hotel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=True,
         server_default="true",
     )
+    extra_bed_stock: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    max_stay_nights: Mapped[int] = mapped_column(Integer, nullable=False, server_default="90")
 
     room_types: Mapped[list["RoomType"]] = relationship(
         back_populates="hotel",
@@ -63,11 +69,20 @@ class RoomType(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
         UniqueConstraint("id", "hotel_id", name="uq_room_types_id_hotel"),
         CheckConstraint("capacity >= 1", name="capacity_positive"),
         CheckConstraint("nightly_rate_paise >= 0", name="rate_non_negative"),
+        CheckConstraint("extra_bed_limit BETWEEN 0 AND 19 AND extra_bed_rate_paise >= 0", name="extra_bed_policy_valid"),
+        CheckConstraint(
+            "(maximum_occupancy IS NULL AND extra_bed_limit = 0) OR "
+            "(maximum_occupancy IS NOT NULL AND maximum_occupancy BETWEEN capacity AND 20)",
+            name="maximum_occupancy_valid",
+        ),
     )
 
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     capacity: Mapped[int] = mapped_column(Integer, nullable=False)
     nightly_rate_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    maximum_occupancy: Mapped[int | None] = mapped_column(Integer)
+    extra_bed_limit: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    extra_bed_rate_paise: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     hotel: Mapped["Hotel"] = relationship(back_populates="room_types")
     rooms: Mapped[list["Room"]] = relationship(

@@ -97,3 +97,19 @@ Use the [live frontend](https://stay-os-eight.vercel.app/) and sign in with the 
 3. As reception, open Reservations and select a seeded checked-in stay. Issue a stay credential and open its room QR on a phone. Enter the credential in the guest portal. The QR alone should leave the stay locked. For a fresh reservation, use the booking page with fictional details and leave email and phone blank. Select a current arrival date before attempting check-in.
 4. Keep the guest and kitchen views open separately. Order an available demo item and review the draft charge before confirming. Advance it in the kitchen queue and watch the guest order status update. Try a towel request and a repair request, then complete them from the housekeeping and maintenance workspaces. Ask the concierge about breakfast and check the cited policy.
 5. Return to reception, inspect the invoice, record a `manual_demo` settlement and check out. Verify the old guest session is denied and the room is queued for cleaning. Use the configured demo payment mode for this walkthrough.
+
+## Reservation recovery dry run
+
+The read-only `stayos-dev` audit on December 18, 2026 found Standard rooms at ₹3,500 for two guests, Deluxe at ₹5,500 for three, and Courtyard Suite at ₹7,250 for four. It found the following examples in existing inventory. Run a fresh search before a walkthrough because room availability changes.
+
+| Example | Hotel-local dates | Verified inventory and indicative total |
+| --- | --- | --- |
+| Four guests across two rooms | December 30, 2026 to January 1, 2027 | Standard 102 and 104 at ₹14,000 combined |
+| Four guests with one transfer | December 22 to 31, 2026 | Courtyard Suite 205 through December 27, then 206 at ₹65,250 combined |
+| Proposed extra-bed example | December 30, 2026 to January 1, 2027 | Deluxe 202 was free. With the proposed ₹800 nightly extra bed, the total would be ₹12,600. |
+
+The group and split examples need no seed records. Migrations `0014` and `0015` add group records and booking policies. The approved deployment process must apply them before enabling the new routes. The migrations default extra-bed limits and inventory to zero and set a 90-night maximum stay. Existing room capacity and historical rates keep their original values.
+
+After explicit approval, use an owner session to `PUT /api/v1/hotels/{hotel_id}/booking-policy` with `{"max_stay_nights":90,"extra_bed_stock":2}`. Use `PUT /api/v1/hotels/{hotel_id}/room-types/{type_id}/extra-bed-policy` for the Deluxe category with `{"maximum_occupancy":4,"extra_bed_limit":1,"extra_bed_rate_paise":80000}`. Get the category ID from the tenant-scoped room-type list. Standard and Courtyard Suite need no changes. This proposal changes one hotel policy and one category policy. It creates no reservations or historical price changes. The flexible-date window defaults to seven days in either direction and can be set with `BOOKING_FLEXIBLE_DAYS` from zero to fourteen.
+
+Search for four guests on one of the audited ranges. Compare the nights, room allocations and total before selecting an option. A split stay requires a room change, and reception should confirm luggage and room readiness at the transfer. Reception can search by the shared group reference. Guest credentials, check-in and folios remain scoped to the individual room reservation.

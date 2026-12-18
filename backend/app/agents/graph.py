@@ -92,27 +92,39 @@ def _format_outcome_line(o: ToolOutcome) -> str:
         tag = "already confirmed" if o.status == "replayed" else "placed"
         return f"Room-service order {tag} (status: {o.summary.get('status')}, ₹{o.summary.get('total_paise', 0) // 100})."
 
-    if o.tool == "check_availability":
+    if o.tool in ("check_availability", "search_booking_options"):
         rooms = o.summary.get("available_rooms") or []
         if not rooms:
-            return "No rooms are available for those dates and guest count."
+            options = o.summary.get("options") or []
+            if not options:
+                return "No bookable options were found for those dates and guest count."
+            labels = {"group": "multiple rooms", "extra_bed": "extra bed", "flexible": "nearby dates", "split": "one room change"}
+            currency = o.summary.get("currency", "INR")
+            return "\n".join(
+                f"Option {index} ({labels[option['kind']]}), {option['arrival_date']} to {option['departure_date']}: "
+                + ", ".join(f"{room['room_type_name']} {room['room_number']} for {room['guests']} guest(s)"
+                            + (f" ({room['arrival_date']} to {room['departure_date']})" if option["kind"] == "split" else "")
+                            for room in option["rooms"])
+                + f". {currency} {option['total_paise'] / 100:.2f} total."
+                for index, option in enumerate(options, 1)
+            )
         top = ", ".join(
             f"Room {r['room_number']} ({r['room_type_name']}, est. ₹{r['estimated_total_paise'] // 100})"
             for r in rooms[:4]
         )
         return f"Available rooms ({o.summary.get('nights')} night(s)): {top}."
 
-    if o.tool == "prepare_reservation":
+    if o.tool in ("prepare_reservation", "prepare_booking_option"):
         return (
-            f"Prepared reservation awaiting confirmation ({o.pending_summary_text}); "
-            f"confirm with action_id '{o.action_id}'."
+            f"Prepared reservation awaiting confirmation ({o.pending_summary_text}). Use the confirmation control to book."
         )
 
     if o.tool == "confirm_reservation":
         tag = "already confirmed" if o.status == "replayed" else "confirmed"
+        room_details = ", ".join(o.summary.get("rooms", [])) or str(o.summary.get("room_number"))
         return (
             f"Reservation {tag}! Reference: {o.summary.get('booking_reference')} "
-            f"(Room {o.summary.get('room_number')})."
+            f"(Rooms: {room_details})."
         )
 
     return f"{o.tool}: {o.status}"
@@ -197,6 +209,8 @@ def run_concierge_graph(
             raw_args=call_spec.get("args") or {},
             settings=settings,
             explicit_action_id=explicit_id,
+            confirmation_action_id=confirm_action_id,
+            conversation_id=conversation_id,
         )
 
         outcomes = [*state["outcomes"], outcome]

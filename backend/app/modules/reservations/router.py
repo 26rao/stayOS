@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.modules.auth.dependencies import HotelContext, require_hotel_membership
+from app.modules.reservations.booking_options import get_booking_options
+from app.modules.reservations.groups import create_group_reservation
 from app.modules.reservations.schemas import (
+    BookingOptions,
+    GroupReservationCreate,
+    GroupReservationOut,
     PublicAvailabilityResponse,
     PublicReservationCreate,
     ReservationListResponse,
@@ -24,6 +29,24 @@ from app.modules.reservations.service import (
 )
 
 router = APIRouter(tags=["reservations"])
+
+
+@router.get("/public/{slug}/booking-options", response_model=BookingOptions)
+def get_public_booking_options(
+    slug: str, arrival: date, departure: date,
+    guests: int = Query(default=1, ge=1, le=20), db: Session = Depends(get_db),
+) -> BookingOptions:
+    return get_booking_options(db, slug=slug, arrival=arrival, departure=departure, guests=guests)
+
+
+@router.post("/public/{slug}/booking-groups", response_model=GroupReservationOut, status_code=status.HTTP_201_CREATED)
+def post_booking_group(
+    slug: str, payload: GroupReservationCreate,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    confirmation, replayed = create_group_reservation(db, slug=slug, payload=payload, idempotency_key=idempotency_key)
+    return JSONResponse(status_code=200 if replayed else 201, content=confirmation.model_dump(mode="json"))
 
 
 @router.get("/public/{slug}/availability", response_model=PublicAvailabilityResponse)

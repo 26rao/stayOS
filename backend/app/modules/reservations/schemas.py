@@ -61,10 +61,66 @@ class PublicReservationOut(BaseModel):
     guests_count: int
     status: ReservationStatusLiteral
     nightly_rate_snapshot: int
+    extra_beds: int = 0
+    extra_bed_rate_snapshot: int = 0
     nights: int
     estimated_total_paise: int
     booking_reference: str
     created_at: datetime
+
+
+class BookingRoomSelection(BaseModel):
+    room_id: uuid.UUID
+    arrival_date: date
+    departure_date: date
+    guests: int = Field(ge=1, le=20)
+    extra_beds: int = Field(default=0, ge=0, le=19)
+
+
+class BookingRoomQuote(BookingRoomSelection):
+    room_number: str
+    room_type_name: str
+    capacity: int
+    nightly_rate_paise: int
+    extra_bed_nightly_rate_paise: int = 0
+    total_paise: int
+
+
+class BookingPlan(BaseModel):
+    kind: Literal["group", "extra_bed", "split", "flexible"]
+    arrival_date: date
+    departure_date: date
+    total_paise: int
+    rooms: list[BookingRoomQuote]
+    priority: Literal["cheapest", "fewest_rooms", "closest_dates", "room_fit", "single_transfer"]
+
+
+class BookingOptions(BaseModel):
+    currency: str
+    options: list[BookingPlan]
+
+
+class GroupReservationCreate(BaseModel):
+    arrival_date: date
+    departure_date: date
+    guests: int = Field(ge=1, le=20)
+    rooms: list[BookingRoomSelection] = Field(min_length=1, max_length=20)
+    expected_total_paise: int = Field(ge=0)
+    guest_name: str = Field(min_length=1, max_length=120)
+    guest_email: str | None = Field(default=None, max_length=255)
+    guest_phone: str | None = Field(default=None, max_length=32)
+
+
+class GroupReservationOut(BaseModel):
+    id: uuid.UUID
+    booking_reference: str
+    hotel_name: str
+    arrival_date: date
+    departure_date: date
+    guests: int
+    currency: str
+    total_paise: int
+    rooms: list[PublicReservationOut]
 
 
 class ReservationOut(BaseModel):
@@ -85,6 +141,7 @@ class ReservationOut(BaseModel):
     nights: int
     estimated_total_paise: int
     booking_reference: str
+    group_booking_reference: str | None = None
     stay_id: uuid.UUID | None = None
     check_in_eligibility: CheckInEligibility | None = None
     created_at: datetime

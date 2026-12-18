@@ -89,6 +89,7 @@ class Settings(BaseModel):
     llm_session_request_budget: int = Field(default=250, ge=1, le=10000)
     llm_session_token_budget: int = Field(default=150000, ge=1000, le=5000000)
     rate_limit_enabled: bool = Field(default=True)
+    booking_flexible_days: int = Field(default=7, ge=0, le=14)
     rate_limit_public_per_minute: int = Field(default=60, ge=1, le=10000)
     rate_limit_auth_per_minute: int = Field(default=20, ge=1, le=10000)
     rate_limit_ai_per_minute: int = Field(default=20, ge=1, le=10000)
@@ -252,6 +253,7 @@ def get_settings() -> Settings:
         llm_session_request_budget=int(os.getenv("LLM_SESSION_REQUEST_BUDGET", "250")),
         llm_session_token_budget=int(os.getenv("LLM_SESSION_TOKEN_BUDGET", "150000")),
         rate_limit_enabled=os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() == "true",
+        booking_flexible_days=int(os.getenv("BOOKING_FLEXIBLE_DAYS", "7")),
         rate_limit_public_per_minute=int(os.getenv("RATE_LIMIT_PUBLIC_PER_MINUTE", "60")),
         rate_limit_auth_per_minute=int(os.getenv("RATE_LIMIT_AUTH_PER_MINUTE", "20")),
         rate_limit_ai_per_minute=int(os.getenv("RATE_LIMIT_AI_PER_MINUTE", "20")),

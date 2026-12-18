@@ -28,6 +28,8 @@ PUBLIC_BOOKING_ALLOWED_TOOLS = frozenset(
     {
         "search_policy",
         "check_availability",
+        "search_booking_options",
+        "prepare_booking_option",
         "prepare_reservation",
         "confirm_reservation",
     }
@@ -97,7 +99,7 @@ class CheckAvailabilityArgs(BaseModel):
 
     arrival_date: date
     departure_date: date
-    guests: int = Field(default=1, ge=1, le=10)
+    guests: int = Field(default=1, ge=1, le=20)
 
     @model_validator(mode="after")
     def _validate_range(self) -> "CheckAvailabilityArgs":
@@ -133,6 +135,17 @@ class ConfirmReservationArgs(BaseModel):
     action_id: str = Field(min_length=3, max_length=128)
 
 
+class SearchBookingOptionsArgs(CheckAvailabilityArgs):
+    kind: Literal["group", "extra_bed", "flexible", "split"] | None = None
+
+
+class PrepareBookingOptionArgs(SearchBookingOptionsArgs):
+    option_number: int = Field(ge=1, le=8)
+    guest_name: str = Field(min_length=1, max_length=120)
+    guest_email: str | None = Field(default=None, max_length=255)
+    guest_phone: str | None = Field(default=None, max_length=32)
+
+
 TOOL_ARG_MODELS: dict[str, type[BaseModel]] = {
     "search_policy": SearchPolicyArgs,
     "get_menu": GetMenuArgs,
@@ -141,6 +154,8 @@ TOOL_ARG_MODELS: dict[str, type[BaseModel]] = {
     "prepare_food_order": PrepareFoodOrderArgs,
     "confirm_food_order": ConfirmFoodOrderArgs,
     "check_availability": CheckAvailabilityArgs,
+    "search_booking_options": SearchBookingOptionsArgs,
+    "prepare_booking_option": PrepareBookingOptionArgs,
     "prepare_reservation": PrepareReservationArgs,
     "confirm_reservation": ConfirmReservationArgs,
 }

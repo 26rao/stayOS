@@ -284,6 +284,7 @@ export default function StaffReservationsPage() {
     return (
       r.guest_name.toLowerCase().includes(q) ||
       r.booking_reference.toLowerCase().includes(q) ||
+      r.group_booking_reference?.toLowerCase().includes(q) ||
       r.room_number.toLowerCase().includes(q)
     );
   });
@@ -327,6 +328,7 @@ export default function StaffReservationsPage() {
           <Card className="flex flex-wrap items-start justify-between gap-3 p-4">
             <div>
               <h2 ref={inspectionHeading} tabIndex={-1} className="font-semibold text-ink">{inspected.booking_reference} · Room {inspected.room_number}</h2>
+              {inspected.group_booking_reference && <p className="mt-1 text-xs text-ink-muted">Group reference {inspected.group_booking_reference}</p>}
               <p className="mt-1 text-sm text-ink">{inspected.guest_name} · {inspected.guests_count} guests</p>
               <p className="mt-1 text-sm text-ink-muted">{inspected.arrival_date} to {inspected.departure_date} · ₹{(inspected.estimated_total_paise / 100).toLocaleString("en-IN")}</p>
               <p className="mt-1 text-xs text-ink-muted">{inspected.check_in_eligibility ? eligibilityLabels[inspected.check_in_eligibility] : inspected.status.replaceAll("_", " ")}</p>
@@ -449,6 +451,7 @@ export default function StaffReservationsPage() {
                   <tr key={r.id} className="hover:bg-ivory/40">
                     <td className="px-4 py-3 font-mono text-xs font-medium text-ink">
                       {r.booking_reference}
+                      {r.group_booking_reference && <span className="mt-1 block text-ink-muted">{r.group_booking_reference}</span>}
                     </td>
                     <td className="px-4 py-3 font-medium text-ink">
                       {r.guest_name}{" "}

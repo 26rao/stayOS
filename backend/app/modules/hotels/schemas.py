@@ -34,6 +34,24 @@ class RoomTypeOut(BaseModel):
     name: str
     capacity: int
     nightly_rate_paise: int
+    maximum_occupancy: int | None = None
+    extra_bed_limit: int = 0
+    extra_bed_rate_paise: int = 0
+
+
+class HotelBookingPolicy(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    max_stay_nights: int = Field(ge=1, le=365)
+    extra_bed_stock: int = Field(ge=0, le=100)
+
+
+class RoomExtraBedPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    maximum_occupancy: int | None = Field(ge=1, le=20)
+    extra_bed_limit: int = Field(ge=0, le=19)
+    extra_bed_rate_paise: int = Field(ge=0, le=100000000)
 
 
 class RoomTypeListResponse(BaseModel):

@@ -24,7 +24,9 @@ from app.agents.schemas import (
     GetMenuArgs,
     GetOrderStatusArgs,
     PrepareFoodOrderArgs,
+    PrepareBookingOptionArgs,
     PrepareReservationArgs,
+    SearchBookingOptionsArgs,
     SearchPolicyArgs,
 )
 from app.core.config import Settings
@@ -39,7 +41,9 @@ from app.modules.orders.service import (
     list_hotel_menu,
     place_guest_order,
 )
-from app.modules.reservations.schemas import PublicReservationCreate
+from app.modules.reservations.booking_options import get_booking_options
+from app.modules.reservations.groups import create_group_reservation
+from app.modules.reservations.schemas import GroupReservationCreate, PublicReservationCreate
 from app.modules.reservations.service import (
     create_public_reservation,
     get_public_availability,
@@ -101,6 +105,7 @@ def _record_or_replay_idempotent_action(
     action_id: str,
     tool: str,
     p_hash: str,
+    conversation_id: uuid.UUID | None = None,
 ) -> ToolOutcome | None:
     existing = session.scalar(
         select(AgentAction).where(
@@ -110,7 +115,9 @@ def _record_or_replay_idempotent_action(
     )
     if existing is None:
         return None
-    if existing.payload_hash != p_hash or existing.tool != tool:
+    if existing.payload_hash != p_hash or existing.tool != tool or (
+        conversation_id is not None and existing.conversation_id != conversation_id
+    ):
         return ToolOutcome(
             action_id=action_id,
             tool=tool,
@@ -121,14 +128,18 @@ def _record_or_replay_idempotent_action(
             },
             validated_payload={},
             payload_hash=p_hash,
+            existing_action_row=existing,
         )
+    pending_option = tool == "prepare_booking_option" and existing.status == "pending_confirmation"
     return ToolOutcome(
         action_id=action_id,
         tool=tool,
-        status="replayed",
+        status="pending_confirmation" if pending_option else "replayed",
         summary={**existing.result_summary, "replayed": True},
         validated_payload=existing.validated_payload_json,
         payload_hash=p_hash,
+        pending_summary_text=existing.result_summary.get("review") if pending_option else None,
+        pending_total_paise=existing.result_summary["booking_option"]["total_paise"] if pending_option else None,
         existing_action_row=existing,
     )
 
@@ -141,6 +152,8 @@ def execute_agent_tool(
     raw_args: dict[str, Any],
     settings: Settings,
     explicit_action_id: str | None = None,
+    confirmation_action_id: str | None = None,
+    conversation_id: uuid.UUID | None = None,
 ) -> ToolOutcome:
     """Validate authorization, strict Pydantic arguments, idempotency, and delegate to domain services."""
     action_id = (explicit_action_id or "").strip() or f"act_{secrets.token_hex(8)}"
@@ -198,6 +211,7 @@ def execute_agent_tool(
             action_id=action_id,
             tool=tool_name,
             p_hash=p_hash,
+            conversation_id=conversation_id if tool_name in ("search_booking_options", "prepare_booking_option") else None,
         )
         if replayed is not None:
             return replayed
@@ -451,6 +465,11 @@ def execute_agent_tool(
                 departure_date=parsed.departure_date,
                 guests=parsed.guests,
             )
+            alternatives = []
+            if not avail.available_rooms:
+                recovery = get_booking_options(session, slug=actor.hotel_slug, arrival=parsed.arrival_date,
+                    departure=parsed.departure_date, guests=parsed.guests)
+                alternatives = recovery.model_dump(mode="json")["options"]
             return ToolOutcome(
                 action_id=action_id,
                 tool=tool_name,
@@ -459,6 +478,8 @@ def execute_agent_tool(
                     "arrival_date": avail.arrival_date.isoformat(),
                     "departure_date": avail.departure_date.isoformat(),
                     "nights": avail.nights,
+                    "currency": avail.currency,
+                    "options": alternatives,
                     "available_rooms": [
                         {
                             "room_id": str(r.room_id),
@@ -472,6 +493,42 @@ def execute_agent_tool(
                 },
                 validated_payload=parsed_dict,
                 payload_hash=p_hash,
+            )
+
+        if tool_name in ("search_booking_options", "prepare_booking_option"):
+            assert isinstance(parsed, SearchBookingOptionsArgs)
+            recovery = get_booking_options(session, slug=actor.hotel_slug, arrival=parsed.arrival_date,
+                departure=parsed.departure_date, guests=parsed.guests)
+            options = [option for option in recovery.options if parsed.kind is None or option.kind == parsed.kind]
+            if tool_name == "search_booking_options":
+                return ToolOutcome(
+                    action_id=action_id, tool=tool_name, status="executed",
+                    summary={"options": [option.model_dump(mode="json") for option in options], "currency": recovery.currency},
+                    validated_payload=parsed_dict, payload_hash=p_hash,
+                )
+
+            assert isinstance(parsed, PrepareBookingOptionArgs)
+            if parsed.option_number > len(options):
+                raise AppError(409, "option_unavailable", "This option is no longer listed. Search for updated options.")
+            option = options[parsed.option_number - 1]
+            booking = GroupReservationCreate(
+                arrival_date=option.arrival_date, departure_date=option.departure_date, guests=parsed.guests,
+                rooms=option.rooms, expected_total_paise=option.total_paise, guest_name=parsed.guest_name,
+                guest_email=parsed.guest_email, guest_phone=parsed.guest_phone,
+            )
+            details = ", ".join(
+                f"Room {room.room_number} for {room.guests} guest(s), {room.arrival_date} to {room.departure_date}"
+                + (f", {room.extra_beds} extra bed(s)" if room.extra_beds else "") for room in option.rooms
+            )
+            if option.kind == "split":
+                details += ". Includes one room change"
+            review = f"{details}. {recovery.currency} {option.total_paise / 100:.2f} total"
+            return ToolOutcome(
+                action_id=action_id, tool=tool_name, status="pending_confirmation",
+                summary={"action_id": action_id, "booking_option": option.model_dump(mode="json"), "currency": recovery.currency, "review": review},
+                validated_payload=booking.model_dump(mode="json"), payload_hash=p_hash,
+                pending_summary_text=review,
+                pending_total_paise=option.total_paise,
             )
 
         if tool_name == "prepare_reservation":
@@ -541,12 +598,15 @@ def execute_agent_tool(
 
         if tool_name == "confirm_reservation":
             assert isinstance(parsed, ConfirmReservationArgs)
+            if confirmation_action_id != parsed.action_id or conversation_id is None:
+                raise AppError(403, "explicit_confirmation_required", "Use the confirmation control for this booking option")
             pending = session.scalar(
                 select(AgentAction)
                 .where(
                     AgentAction.hotel_id == actor.hotel_id,
                     AgentAction.action_id == parsed.action_id,
-                    AgentAction.tool == "prepare_reservation",
+                    AgentAction.conversation_id == conversation_id,
+                    AgentAction.tool.in_(("prepare_reservation", "prepare_booking_option")),
                 )
                 .with_for_update()
             )
@@ -574,29 +634,26 @@ def execute_agent_tool(
                 )
 
             vp = pending.validated_payload_json
-            created_res, was_replayed = create_public_reservation(
-                session,
-                slug=actor.hotel_slug,
-                payload=PublicReservationCreate(
-                    room_id=uuid.UUID(vp["room_id"]),
-                    arrival_date=vp["arrival_date"],
-                    departure_date=vp["departure_date"],
-                    guests=int(vp["guests"]),
-                    guest_name=vp["guest_name"],
-                    guest_email=vp.get("guest_email"),
-                    guest_phone=vp.get("guest_phone"),
+            if pending.tool == "prepare_booking_option":
+                group, was_replayed = create_group_reservation(
+                    session, slug=actor.hotel_slug, payload=GroupReservationCreate.model_validate(vp),
                     idempotency_key=pending.action_id,
-                ),
-                idempotency_key=pending.action_id,
-            )
-            result_summary = {
-                "reservation_id": str(created_res.id),
-                "booking_reference": created_res.booking_reference,
-                "room_number": created_res.room_number,
-                "status": created_res.status,
-                "estimated_total_paise": created_res.estimated_total_paise,
-                "replayed": was_replayed,
-            }
+                )
+                result_summary = {
+                    "booking_group_id": str(group.id), "booking_reference": group.booking_reference,
+                    "rooms": [room.room_number for room in group.rooms], "estimated_total_paise": group.total_paise,
+                    "status": "confirmed", "replayed": was_replayed,
+                }
+            else:
+                created_res, was_replayed = create_public_reservation(
+                    session, slug=actor.hotel_slug, payload=PublicReservationCreate.model_validate(vp),
+                    idempotency_key=pending.action_id,
+                )
+                result_summary = {
+                    "reservation_id": str(created_res.id), "booking_reference": created_res.booking_reference,
+                    "room_number": created_res.room_number, "status": created_res.status,
+                    "estimated_total_paise": created_res.estimated_total_paise, "replayed": was_replayed,
+                }
             pending.status = "executed"
             pending.result_summary = result_summary
             sanitized_vp = dict(pending.validated_payload_json)

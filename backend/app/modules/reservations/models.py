@@ -23,6 +23,7 @@ from app.db.base import (
 )
 
 RESERVATION_STATUSES = ("confirmed", "checked_in", "checked_out", "cancelled")
+BLOCKING_RESERVATION_STATUSES = ("confirmed", "checked_in")
 
 
 class Guest(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
@@ -41,6 +42,24 @@ class Guest(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
     )
 
 
+class BookingGroup(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
+    __tablename__ = "booking_groups"
+    __table_args__ = (
+        UniqueConstraint("id", "hotel_id", name="uq_booking_groups_id_hotel"),
+        UniqueConstraint("hotel_id", "booking_reference", name="uq_booking_groups_hotel_ref"),
+        UniqueConstraint("hotel_id", "idempotency_key", name="uq_booking_groups_hotel_key"),
+        CheckConstraint("departure_date > arrival_date", name="departure_after_arrival"),
+        CheckConstraint("guests_count BETWEEN 1 AND 20", name="guests_valid"),
+    )
+
+    booking_reference: Mapped[str] = mapped_column(String(24), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    arrival_date: Mapped[date] = mapped_column(Date, nullable=False)
+    departure_date: Mapped[date] = mapped_column(Date, nullable=False)
+    guests_count: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class Reservation(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
     __tablename__ = "reservations"
     __table_args__ = (
@@ -52,6 +71,12 @@ class Reservation(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
             "hotel_id",
             "idempotency_key",
             name="uq_reservations_hotel_idempotency_key",
+        ),
+        ForeignKeyConstraint(
+            ["booking_group_id", "hotel_id"],
+            ["booking_groups.id", "booking_groups.hotel_id"],
+            ondelete="RESTRICT",
+            name="fk_reservations_booking_group_hotel",
         ),
         ForeignKeyConstraint(
             ["guest_id", "hotel_id"],
@@ -73,6 +98,7 @@ class Reservation(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
             "nightly_rate_snapshot >= 0",
             name="rate_snapshot_non_negative",
         ),
+        CheckConstraint("extra_beds BETWEEN 0 AND 19 AND extra_bed_rate_snapshot >= 0", name="extra_bed_snapshot_valid"),
         CheckConstraint(
             "guests_count >= 1",
             name="guests_count_positive",
@@ -90,6 +116,7 @@ class Reservation(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
         ),
     )
 
+    booking_group_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True), index=True)
     guest_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         nullable=False,
@@ -113,6 +140,8 @@ class Reservation(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
         server_default="confirmed",
     )
     nightly_rate_snapshot: Mapped[int] = mapped_column(Integer, nullable=False)
+    extra_beds: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    extra_bed_rate_snapshot: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     booking_reference: Mapped[str] = mapped_column(String(24), nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

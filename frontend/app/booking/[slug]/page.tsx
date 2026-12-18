@@ -20,6 +20,7 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
+import { BookingOptions, type BookingOption } from "./BookingOptions";
 
 interface AvailableRoom {
   room_id: string;
@@ -55,7 +56,19 @@ interface BookingConfirmation {
   nightly_rate_snapshot: number;
   nights: number;
   estimated_total_paise: number;
+  extra_beds?: number;
   status: string;
+}
+
+interface GroupConfirmation {
+  booking_reference: string;
+  hotel_name: string;
+  arrival_date: string;
+  departure_date: string;
+  guests: number;
+  currency: string;
+  total_paise: number;
+  rooms: BookingConfirmation[];
 }
 
 interface BookingAssistantPending {
@@ -108,12 +121,16 @@ export default function PublicBookingPage() {
 
   const [arrival, setArrival] = useState("");
   const [departure, setDeparture] = useState("");
-  const [guests, setGuests] = useState(2);
+  const [guestInput, setGuestInput] = useState("2");
+  const guests = Number(guestInput);
 
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(
     null,
   );
   const [selectedRoomId, setSelectedRoomId] = useState("");
+  const [options, setOptions] = useState<BookingOption[]>([]);
+  const [selectedOption, setSelectedOption] = useState<BookingOption | null>(null);
+  const [optionsError, setOptionsError] = useState(false);
   const [guestName, setGuestName] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
@@ -125,7 +142,7 @@ export default function PublicBookingPage() {
   const [error, setError] = useState<string | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<BookingConfirmation | null>(
+  const [confirmation, setConfirmation] = useState<BookingConfirmation | GroupConfirmation | null>(
     null,
   );
 
@@ -149,6 +166,9 @@ export default function PublicBookingPage() {
       setError(null);
       setBookingError(null);
       setConfirmation(null);
+      setOptions([]);
+      setOptionsError(false);
+      setSelectedOption(null);
       setCheckedCriteria("");
       setSearching(true);
       try {
@@ -166,6 +186,17 @@ export default function PublicBookingPage() {
         setAvailability(res);
         setCheckedCriteria(`${slug}:${aDate}:${dDate}:${guestCount}`);
         setSelectedRoomId(res.available_rooms[0]?.room_id ?? "");
+        if (res.available_rooms.length === 0) {
+          try {
+            const recovery = await apiFetch<{ options: BookingOption[] }>(
+              `/api/v1/public/${encodeURIComponent(slug)}/booking-options?${qs.toString()}`,
+              { signal: controller.signal },
+            );
+            if (!controller.signal.aborted) setOptions(recovery.options);
+          } catch {
+            if (!controller.signal.aborted) setOptionsError(true);
+          }
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         setError(
@@ -184,7 +215,7 @@ export default function PublicBookingPage() {
     const lastDay = stayDate(3, isDemo);
     setArrival(firstDay);
     setDeparture(lastDay);
-    setGuests(2);
+    setGuestInput("2");
     setHotelName("");
     setAvailability(null);
     void runSearch(firstDay, lastDay, 2);
@@ -207,14 +238,17 @@ export default function PublicBookingPage() {
 
   async function handleReserve(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (bookingInFlight.current || !quoteCurrent || !availability || !selectedRoomId) return;
+    if (bookingInFlight.current || !quoteCurrent || !availability || (!selectedRoomId && !selectedOption)) return;
     const guest = guestName.trim();
     if (!guest) {
       setBookingError("Enter your full name to confirm the reservation.");
       return;
     }
     const body = JSON.stringify({
-      room_id: selectedRoomId,
+      ...(selectedOption ? {
+        rooms: selectedOption.rooms.map(({ room_id, arrival_date, departure_date, guests, extra_beds }) => ({ room_id, arrival_date, departure_date, guests, extra_beds: extra_beds ?? 0 })),
+        expected_total_paise: selectedOption.total_paise,
+      } : { room_id: selectedRoomId }),
       arrival_date: availability.arrival_date,
       departure_date: availability.departure_date,
       guests: availability.guests,
@@ -231,8 +265,8 @@ export default function PublicBookingPage() {
     setBookingError(null);
     setBooking(true);
     try {
-      const res = await apiFetch<BookingConfirmation>(
-        `/api/v1/public/${encodeURIComponent(slug)}/reservations`,
+      const res = await apiFetch<BookingConfirmation | GroupConfirmation>(
+        `/api/v1/public/${encodeURIComponent(slug)}/${selectedOption ? "booking-groups" : "reservations"}`,
         {
           method: "POST",
           headers: { "Idempotency-Key": idempotencyKey },
@@ -243,7 +277,7 @@ export default function PublicBookingPage() {
     } catch (err) {
       if (err instanceof ApiError && err.status > 0 && err.status < 500) {
         setBookingError(err.code === "room_unavailable"
-          ? "This room is no longer available for your full stay. Search these dates again to choose another room."
+          ? "This option is no longer available for your full stay. Search these dates again to choose another option."
           : err.code === "idempotency_conflict" ? "This request conflicts with an earlier booking attempt. Check your previous confirmation before starting another booking." : err.message);
       } else {
         setBookingError("We couldn't verify your confirmation. Select Confirm reservation again to check the same request.");
@@ -392,8 +426,8 @@ export default function PublicBookingPage() {
                 max={20}
                 required
                 disabled={booking}
-                value={guests}
-                onChange={(e) => setGuests(Number(e.target.value))}
+                value={guestInput}
+                onChange={(e) => setGuestInput(e.target.value === "" ? "" : String(Number(e.target.value)))}
                 className="mt-1.5 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm text-ink"
               />
             </div>
@@ -410,7 +444,25 @@ export default function PublicBookingPage() {
           />
         )}
 
-        {confirmation && (
+        {confirmation && "rooms" in confirmation && (
+          <Card className="print-document border-emerald-200 bg-emerald-50/70 p-6 sm:p-8">
+            <Badge variant="success">Confirmed</Badge>
+            <h2 ref={confirmationHeading} tabIndex={-1} className="mt-2 font-editorial text-3xl text-emerald-950">Booking confirmed</h2>
+            <p className="mt-2 text-sm text-emerald-900">{confirmation.hotel_name} · {confirmation.arrival_date} to {confirmation.departure_date} · {confirmation.guests} guests</p>
+            <p className="mt-3 text-sm text-ink">Booking reference <strong className="font-mono">{confirmation.booking_reference}</strong></p>
+            <ul className="mt-3 divide-y divide-emerald-200 text-sm">
+              {confirmation.rooms.map((room) => <li key={room.id} className="py-2">
+                <p className="font-medium">Room {room.room_number} · {room.room_type_name} · {room.guests_count} {room.guests_count === 1 ? "guest" : "guests"}</p>
+                {!!room.extra_beds && <p className="text-ink-muted">{room.extra_beds} {room.extra_beds === 1 ? "extra bed" : "extra beds"}</p>}
+                <p className="text-ink-muted">{room.arrival_date} to {room.departure_date} · {formatMoney(room.estimated_total_paise, confirmation.currency)} · {room.booking_reference}</p>
+              </li>)}
+            </ul>
+            <p className="mt-3 font-semibold text-ink">{formatMoney(confirmation.total_paise, confirmation.currency)} total</p>
+            <Button type="button" variant="secondary" className="mt-4 print:hidden" onClick={() => window.print()}>Print booking confirmation</Button>
+          </Card>
+        )}
+
+        {confirmation && !("rooms" in confirmation) && (
           <Card className="print-document border-emerald-200 bg-emerald-50/70 p-6 sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -488,11 +540,23 @@ export default function PublicBookingPage() {
               </div>
 
               {availability.available_rooms.length === 0 ? (
-                <EmptyState
-                  icon={<IconBed className="h-5 w-5" />}
-                  title="No rooms match your selected dates"
-                  description={`No rooms accommodate ${availability.guests} guest(s) from ${availability.arrival_date} to ${availability.departure_date}. Try adjusting dates or guest count.`}
-                />
+                <>
+                  <p className="text-sm text-ink-muted">No single room fits {availability.guests} {availability.guests === 1 ? "guest" : "guests"} for the entire requested stay.</p>
+                  {options.length > 0 ? <BookingOptions options={options} selected={selectedOption} disabled={booking || !quoteCurrent}
+                    money={(paise) => formatMoney(paise, currency)} showImages={isDemo} imageForRoom={(name) => demoRooms[name.toLowerCase()]?.image}
+                    selectOption={(option) => {
+                      if (option.kind === "flexible") {
+                        setArrival(option.arrival_date);
+                        setDeparture(option.departure_date);
+                        void runSearch(option.arrival_date, option.departure_date, guests);
+                      } else {
+                        setSelectedOption(option);
+                        setBookingError(null);
+                      }
+                    }} /> : optionsError ? (
+                    <ErrorBanner message="We couldn't check booking alternatives. Try again." onRetry={() => void runSearch(arrival, departure, guests)} />
+                  ) : <EmptyState icon={<IconBed className="h-5 w-5" />} title="No bookable alternatives found" description="Try another date range for the same number of guests." />}
+                </>
               ) : (
                 <fieldset className="min-w-0 space-y-3" disabled={booking}>
                   <legend className="sr-only">Choose an available room</legend>
@@ -555,7 +619,7 @@ export default function PublicBookingPage() {
             </div>
 
             {/* Booking Summary & Guest Form */}
-            {availability.available_rooms.length > 0 && (
+            {(availability.available_rooms.length > 0 || selectedOption) && (
               <div className="lg:col-span-5">
                 <Card className="sticky top-6 p-6">
                   <h2 className="font-editorial text-2xl text-ink">
@@ -579,6 +643,11 @@ export default function PublicBookingPage() {
                       </p>
                     </div>
                   )}
+                  {selectedOption && <div className="mt-3 rounded-panel border border-border-warm bg-ivory p-4 text-sm">
+                    <p className="font-semibold">{selectedOption.kind === "split" ? "Two room segments · one transfer" : `${selectedOption.rooms.length} ${selectedOption.rooms.length === 1 ? "room" : "rooms"}`} · {availability.guests} guests</p>
+                    <p className="mt-1 text-ink-muted">{selectedOption.arrival_date} to {selectedOption.departure_date}</p>
+                    <p className="mt-1 font-semibold">{formatMoney(selectedOption.total_paise, currency)} total</p>
+                  </div>}
 
                   <form onSubmit={handleReserve} className="mt-5 space-y-3.5">
                     {bookingError && <ErrorBanner message={bookingError} />}
@@ -638,10 +707,10 @@ export default function PublicBookingPage() {
 
                     <Button
                       type="submit"
-                      disabled={booking || !selectedRoomId || !quoteCurrent}
+                      disabled={booking || (!selectedRoomId && !selectedOption) || !quoteCurrent}
                       className="mt-2 w-full"
                     >
-                      {booking ? "Confirming reservation..." : "Confirm reservation"}
+                      {booking ? "Confirming reservation..." : selectedOption ? "Confirm booking option" : "Confirm reservation"}
                     </Button>
                   </form>
                 </Card>

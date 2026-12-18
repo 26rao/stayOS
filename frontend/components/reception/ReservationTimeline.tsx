@@ -14,6 +14,7 @@ export interface DeskRoom {
 export interface DeskReservation {
   id: string;
   booking_reference: string;
+  group_booking_reference?: string | null;
   guest_name: string;
   room_id: string;
   room_number: string;

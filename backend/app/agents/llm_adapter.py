@@ -226,8 +226,24 @@ class FakeDeterministicPlanner:
             guests_num = int(guests_match.group(1)) if guests_match else 1
             wants_book = any(k in lower for k in ("book", "reserve", "reservation"))
             wants_avail = any(k in lower for k in ("available", "availability", "rooms", "stay"))
+            option_number = re.search(r"\boption\s+(\d+)\b", lower)
+            option_kinds = {"extra bed": "extra_bed", "flexible": "flexible", "nearby dates": "flexible", "split stay": "split", "group": "group", "multiple rooms": "group"}
+            kind = next((value for word, value in option_kinds.items() if word in lower), None)
 
-            if wants_book:
+            if option_number or kind:
+                intents.append("booking")
+                name = _NAME_RE.search(text)
+                if len(dates) < 2 or (option_number and not name):
+                    clarifications.append("Provide the original two dates, guest count, and the lead guest's name if you want to prepare a numbered option.")
+                else:
+                    args = {"arrival_date": dates[0], "departure_date": dates[1], "guests": guests_num, "kind": kind}
+                    if option_number and name:
+                        email = _EMAIL_EXTRACT_RE.search(text)
+                        args.update(option_number=int(option_number.group(1)), guest_name=name.group(1).strip(), guest_email=email.group(1) if email else None)
+                        calls.append(PlannedToolCall("booking", "prepare_booking_option", args))
+                    else:
+                        calls.append(PlannedToolCall("booking", "search_booking_options", args))
+            elif wants_book:
                 intents.append("booking")
                 room_m = _ROOM_NUM_RE.search(text)
                 name_m = _NAME_RE.search(text)
@@ -491,9 +507,14 @@ class OpenAICompatiblePlanner:
         else:
             scope_rules = (
                 "Allowed tools: search_policy(query), check_availability(arrival_date, departure_date, guests), "
+                "search_booking_options(arrival_date, departure_date, guests, kind), "
+                "prepare_booking_option(arrival_date, departure_date, guests, kind, option_number, guest_name, guest_email), "
                 "prepare_reservation(room_number, arrival_date, departure_date, guests, guest_name, guest_email). "
+                "Use search_booking_options for room combinations, extra beds, flexible dates and split stays. "
+                "The optional kind is group, extra_bed, flexible, or split. Use prepare_booking_option only when the guest has selected an option number. "
+                "Use the original search dates and the same kind filter. The booking service will price the current option. Never generate a price or confirm a booking yourself. "
                 "Use ISO YYYY-MM-DD dates for arrival_date and departure_date. "
-                "Ask clarifying_questions only if arrival_date/departure_date, room_number, or guest_name needed for check_availability/prepare_reservation are missing."
+                "Ask clarifying_questions for missing dates, guest count, or any selection and lead guest name needed to prepare a booking."
             )
 
         sys_prompt = (

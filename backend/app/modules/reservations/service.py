@@ -14,7 +14,7 @@ from app.core.errors import AppError
 from app.modules.hotels.models import Hotel, Room, RoomType
 from app.modules.realtime.outbox import enqueue_outbox_event
 from app.modules.realtime.publisher import dispatch_inline_if_enabled
-from app.modules.reservations.models import Guest, Reservation
+from app.modules.reservations.models import BLOCKING_RESERVATION_STATUSES, BookingGroup, Guest, Reservation
 from app.modules.stays.models import Stay
 from app.modules.stays.schemas import CheckInEligibility
 from app.modules.stays.service import assess_check_in, occupied_room
@@ -28,12 +28,15 @@ from app.modules.reservations.schemas import (
 )
 
 
-def _validate_dates(arrival_date: date, departure_date: date) -> int:
+def _validate_dates(arrival_date: date, departure_date: date, max_nights: int | None = None) -> int:
     if departure_date <= arrival_date:
         raise AppError(
             400, "invalid_dates", "departure_date must be after arrival_date"
         )
-    return (departure_date - arrival_date).days
+    nights = (departure_date - arrival_date).days
+    if max_nights is not None and nights > max_nights:
+        raise AppError(400, "stay_too_long", f"This property accepts stays of up to {max_nights} nights")
+    return nights
 
 
 def _get_active_hotel_by_slug(session: Session, slug: str) -> Hotel:
@@ -43,6 +46,22 @@ def _get_active_hotel_by_slug(session: Session, slug: str) -> Hotel:
     if hotel is None:
         raise AppError(404, "not_found", "Hotel not found")
     return hotel
+
+
+def hotel_rooms(hotel_id: uuid.UUID):
+    return select(Room, RoomType).join(
+        RoomType, (RoomType.id == Room.type_id) & (RoomType.hotel_id == Room.hotel_id)
+    ).where(Room.hotel_id == hotel_id)
+
+
+def blocking_reservations(hotel_id: uuid.UUID, arrival: date, departure: date):
+    return select(Reservation).where(
+        Reservation.hotel_id == hotel_id,
+        Reservation.status.in_(BLOCKING_RESERVATION_STATUSES),
+        func.daterange(Reservation.arrival_date, Reservation.departure_date, "[)").op("&&")(
+            func.daterange(arrival, departure, "[)")
+        ),
+    )
 
 
 def _canonical_reservation_hash(
@@ -90,6 +109,8 @@ def _to_public_out(
         guests_count=reservation.guests_count,
         status=reservation.status,  # type: ignore[arg-type]
         nightly_rate_snapshot=reservation.nightly_rate_snapshot,
+        extra_beds=reservation.extra_beds,
+        extra_bed_rate_snapshot=reservation.extra_bed_rate_snapshot,
         nights=nights,
         estimated_total_paise=nights * reservation.nightly_rate_snapshot,
         booking_reference=reservation.booking_reference,
@@ -105,6 +126,7 @@ def _to_staff_out(
     room_type: RoomType,
     stay_id: uuid.UUID | None = None,
     check_in_eligibility: CheckInEligibility | None = None,
+    group_booking_reference: str | None = None,
 ) -> ReservationOut:
     nights = (reservation.departure_date - reservation.arrival_date).days
     return ReservationOut(
@@ -125,6 +147,7 @@ def _to_staff_out(
         nights=nights,
         estimated_total_paise=nights * reservation.nightly_rate_snapshot,
         booking_reference=reservation.booking_reference,
+        group_booking_reference=group_booking_reference,
         stay_id=stay_id,
         check_in_eligibility=check_in_eligibility,
         created_at=reservation.created_at,
@@ -142,26 +165,13 @@ def get_public_availability(
 ) -> PublicAvailabilityResponse:
     if guests < 1:
         raise AppError(400, "invalid_guests", "guests must be at least 1")
-    nights = _validate_dates(arrival_date, departure_date)
     hotel = _get_active_hotel_by_slug(session, slug)
+    nights = _validate_dates(arrival_date, departure_date, hotel.max_stay_nights)
 
-    overlapping_room_ids = (
-        select(Reservation.room_id)
-        .where(
-            Reservation.hotel_id == hotel.id,
-            Reservation.status.in_(("confirmed", "checked_in")),
-            func.daterange(
-                Reservation.arrival_date, Reservation.departure_date, "[)"
-            ).op("&&")(func.daterange(arrival_date, departure_date, "[)")),
-        )
-    )
+    overlapping_room_ids = blocking_reservations(hotel.id, arrival_date, departure_date).with_only_columns(Reservation.room_id)
 
     rows = session.execute(
-        select(Room, RoomType)
-        .join(
-            RoomType,
-            (RoomType.id == Room.type_id) & (RoomType.hotel_id == Room.hotel_id),
-        )
+        hotel_rooms(hotel.id)
         .where(
             Room.hotel_id == hotel.id,
             Room.operational_status != "out_of_service",
@@ -262,6 +272,7 @@ def create_public_reservation(
         if replayed is not None:
             return replayed, True
 
+    _validate_dates(payload.arrival_date, payload.departure_date, hotel.max_stay_nights)
     room_row = session.execute(
         select(Room, RoomType)
         .join(
@@ -295,16 +306,8 @@ def create_public_reservation(
         )
 
     overlap_exists = session.scalar(
-        select(Reservation.id).where(
-            Reservation.hotel_id == hotel.id,
-            Reservation.room_id == room.id,
-            Reservation.status.in_(("confirmed", "checked_in")),
-            func.daterange(
-                Reservation.arrival_date, Reservation.departure_date, "[)"
-            ).op("&&")(
-                func.daterange(payload.arrival_date, payload.departure_date, "[)")
-            ),
-        )
+        blocking_reservations(hotel.id, payload.arrival_date, payload.departure_date)
+        .with_only_columns(Reservation.id).where(Reservation.room_id == room.id)
     )
     if overlap_exists is not None:
         raise AppError(
@@ -387,6 +390,7 @@ def list_hotel_reservations(
             Reservation, Guest, Room, RoomType, Stay.id,
             func.timezone(Hotel.timezone, func.now()).cast(Date),
             occupied_room(Room.id, Room.hotel_id),
+            BookingGroup.booking_reference,
         )
         .join(
             Guest,
@@ -408,6 +412,7 @@ def list_hotel_reservations(
             & (Stay.hotel_id == Reservation.hotel_id),
         )
         .join(Hotel, Hotel.id == Reservation.hotel_id)
+        .outerjoin(BookingGroup, (BookingGroup.id == Reservation.booking_group_id) & (BookingGroup.hotel_id == Reservation.hotel_id))
         .where(Reservation.hotel_id == hotel_id)
     )
     if from_date is not None:
@@ -432,8 +437,9 @@ def list_hotel_reservations(
             _to_staff_out(
                 res, guest=guest, room=room, room_type=rt, stay_id=stay_id,
                 check_in_eligibility=assess_check_in(res, room, today, occupied=occupied),
+                group_booking_reference=group_reference,
             )
-            for res, guest, room, rt, stay_id, today, occupied in rows
+            for res, guest, room, rt, stay_id, today, occupied, group_reference in rows
         ],
         total=total,
         limit=limit,

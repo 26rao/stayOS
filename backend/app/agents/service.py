@@ -40,6 +40,7 @@ def _run_assistant(
             select(AgentAction).where(
                 AgentAction.hotel_id == actor.hotel_id,
                 AgentAction.action_id == payload.confirm_action_id.strip(),
+                AgentAction.conversation_id == conv_id,
             )
         )
         if pending_row is not None:

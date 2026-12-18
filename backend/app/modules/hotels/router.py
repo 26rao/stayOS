@@ -11,13 +11,18 @@ from app.modules.auth.dependencies import (
 )
 from app.modules.auth.jwt import AuthenticatedUser
 from app.modules.hotels.schemas import (
+    HotelBookingPolicy,
     HotelListResponse,
     RoomCreate,
+    RoomExtraBedPolicy,
     RoomListResponse,
     RoomOut,
+    RoomTypeOut,
     RoomTypeListResponse,
     RoomUpdate,
 )
+from app.modules.reservations.booking_policy import update_booking_policy, update_room_extra_bed_policy
+from app.modules.hotels.models import Hotel
 from app.modules.hotels.service import (
     create_hotel_room,
     list_hotel_room_types,
@@ -27,6 +32,29 @@ from app.modules.hotels.service import (
 )
 
 router = APIRouter(tags=["hotels"])
+
+
+@router.get("/hotels/{hotel_id}/booking-policy", response_model=HotelBookingPolicy)
+def get_booking_policy(
+    ctx: HotelContext = Depends(require_hotel_membership(("owner",))), db: Session = Depends(get_db),
+) -> HotelBookingPolicy:
+    return HotelBookingPolicy.model_validate(db.get(Hotel, ctx.hotel_id))
+
+
+@router.put("/hotels/{hotel_id}/booking-policy", response_model=HotelBookingPolicy)
+def put_booking_policy(
+    payload: HotelBookingPolicy,
+    ctx: HotelContext = Depends(require_hotel_membership(("owner",))), db: Session = Depends(get_db),
+) -> HotelBookingPolicy:
+    return HotelBookingPolicy.model_validate(update_booking_policy(db, ctx.hotel_id, payload))
+
+
+@router.put("/hotels/{hotel_id}/room-types/{type_id}/extra-bed-policy", response_model=RoomTypeOut)
+def put_room_type_bed_policy(
+    type_id: uuid.UUID, payload: RoomExtraBedPolicy,
+    ctx: HotelContext = Depends(require_hotel_membership(("owner",))), db: Session = Depends(get_db),
+) -> RoomTypeOut:
+    return RoomTypeOut.model_validate(update_room_extra_bed_policy(db, ctx.hotel_id, type_id, payload))
 
 
 @router.get("/hotels", response_model=HotelListResponse)
