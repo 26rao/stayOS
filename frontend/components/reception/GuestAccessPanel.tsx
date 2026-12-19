@@ -15,6 +15,7 @@ export interface RoomQr {
 
 interface GuestAccessProps {
   room: string;
+  hotelName: string;
   timeZone?: string;
   qr?: RoomQr;
   credential?: IssuedCredential;
@@ -25,7 +26,7 @@ interface GuestAccessProps {
   onClose: () => void;
 }
 
-export function GuestAccessPanel({ room, timeZone, qr, credential, busy, error, onIssue, onLoadQr, onClose }: GuestAccessProps) {
+export function GuestAccessPanel({ room, hotelName, timeZone, qr, credential, busy, error, onIssue, onLoadQr, onClose }: GuestAccessProps) {
   const [notice, setNotice] = useState("");
   const qrImage = qr ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}` : undefined;
   const portalUrl = qr?.access_url ?? credential?.access_url;
@@ -49,7 +50,7 @@ export function GuestAccessPanel({ room, timeZone, qr, credential, busy, error, 
         <div>
           <Badge variant="success">Checked in</Badge>
           <h2 className="mt-2 text-lg font-semibold text-forest">Guest access · Room {room}</h2>
-          <p className="mt-1 text-sm text-ink-muted">Ask the guest to scan the room QR and give them the one-time code separately.</p>
+          <p className="mt-1 text-sm text-ink-muted">Ask the guest to scan the room QR in their browser. Hand them the latest one-time code separately.</p>
         </div>
         <Button type="button" size="sm" variant="secondary" onClick={onClose}>Close</Button>
       </div>
@@ -60,6 +61,7 @@ export function GuestAccessPanel({ room, timeZone, qr, credential, busy, error, 
               {/* The server returns a room-only QR, with no credential in the link. */}
               <img src={qrImage} alt={`QR code for room ${room}`} className="size-32 rounded-control border border-forest/15 bg-white p-2" />
               <a href={qrImage} download={`room-${room}-qr.svg`} className="text-sm font-semibold text-forest underline underline-offset-4">Download room QR</a>
+              <Button type="button" size="sm" variant="secondary" onClick={() => window.print()}>Print room card</Button>
             </>
           ) : <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onLoadQr}>Load room QR</Button>}
         </div>
@@ -81,6 +83,18 @@ export function GuestAccessPanel({ room, timeZone, qr, credential, busy, error, 
           {error && <p role="alert" className="text-sm text-[#773631]">{error}</p>}
         </div>
       </div>
+      {qrImage && (
+        <article className="print-document hidden max-w-md break-inside-avoid px-10 py-8 text-center text-ink print:block" aria-label="Printable room card">
+          <p className="text-sm font-semibold uppercase tracking-widest text-gold-ink">{hotelName}</p>
+          <h2 className="mt-3 text-3xl font-semibold text-forest">Welcome to your stay</h2>
+          <p className="mt-2 text-lg font-medium">Room {room}</p>
+          <img src={qrImage} alt={`Guest portal QR for room ${room}`} className="mx-auto my-4 size-40 bg-white p-2" />
+          <p className="font-semibold text-forest">Scan. Relax. Enjoy.</p>
+          <p className="mt-2 text-sm">Order food, request housekeeping or maintenance, ask the concierge, and view your invoice.</p>
+          <p className="mt-4 text-sm">No app download required. Enter the one-time access code from reception after scanning.</p>
+          <p className="mt-4 text-xs text-ink-muted">Powered by StayOS.</p>
+        </article>
+      )}
     </Card>
   );
 }

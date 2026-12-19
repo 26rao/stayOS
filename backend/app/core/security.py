@@ -37,7 +37,7 @@ _access_logger = logging.getLogger("stayos.access")
 def classify_rate_limit_bucket(path: str, settings: Settings) -> tuple[str, int] | None:
     if any(p.match(path) for p in _AI_PATH_PATTERNS):
         return "ai", settings.rate_limit_ai_per_minute
-    if path in ("/api/v1/guest/session/exchange", "/api/v1/me"):
+    if path in ("/api/v1/guest/session/exchange", "/api/v1/guest/realtime-ticket", "/api/v1/me"):
         return "auth", settings.rate_limit_auth_per_minute
     if path.startswith("/api/v1/public/"):
         return "public", settings.rate_limit_public_per_minute

@@ -223,7 +223,12 @@ test("core StayOS user journey and generic login error hardening", async ({
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/guest/access?hotel=banyan-courtyard-demo&room=203");
-  await page.getByLabel("Stay credential").fill("DEMO-CODE-203");
+  const code = page.getByLabel("Stay access code");
+  await code.fill("DEMO-CODE-203");
+  await page.getByRole("button", { name: "Show code" }).click();
+  await expect(code).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide code" }).click();
+  await expect(code).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Unlock guest portal" }).click();
   await expect(page).toHaveURL(/\/guest$/);
   await expect(page.getByText("Welcome, Asha Demo · Room 203")).toBeVisible();

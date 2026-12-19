@@ -14,11 +14,10 @@ GUEST_SESSION_COOKIE_NAME = "stayos_guest_session"
 _guest_bearer = HTTPBearer(auto_error=False)
 
 
-def get_current_guest(
+def get_guest_session_token(
     credentials: HTTPAuthorizationCredentials | None = Depends(_guest_bearer),
     cookie_token: str | None = Cookie(default=None, alias=GUEST_SESSION_COOKIE_NAME),
-    db: Session = Depends(get_db),
-) -> GuestMeOut:
+) -> str:
     raw_token: str | None = None
     if credentials is not None and credentials.scheme.lower() == "bearer":
         raw_token = credentials.credentials
@@ -27,4 +26,11 @@ def get_current_guest(
 
     if not raw_token:
         raise AppError(401, "unauthenticated", "Guest session authentication required")
+    return raw_token
+
+
+def get_current_guest(
+    raw_token: str = Depends(get_guest_session_token),
+    db: Session = Depends(get_db),
+) -> GuestMeOut:
     return resolve_active_guest_session(db, raw_token)

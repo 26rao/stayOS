@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 754" role="img" aria-labelledby="title desc">
   <title id="title">StayOS hosted architecture</title>
-  <desc id="desc">Vercel serves the StayOS Next.js portals. Supabase Auth verifies staff identities. Render hosts FastAPI, hotel services, WebSockets, LangGraph and FastEmbed. Supabase Postgres provides transactions and hybrid retrieval. Upstash Redis carries event notifications. QStash sends signed scheduled callbacks to Render. Groq runs model inference.</desc>
+  <desc id="desc">Vercel serves the StayOS Next.js portals and the same-origin guest HTTP gateway. Supabase Auth verifies staff identities. Render hosts FastAPI, hotel services, WebSockets, LangGraph and FastEmbed. Supabase Postgres provides transactions and hybrid retrieval. Upstash Redis carries event notifications and single-use guest WebSocket tickets. QStash sends signed scheduled callbacks to Render. Groq runs model inference.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path fill="#8BACAB" d="M0 0 10 5 0 10Z"/>
@@ -37,6 +37,7 @@
   <text x="70" y="245" class="body">Public booking and guest stay</text>
   <text x="70" y="269" class="body">Owner and staff workspaces</text>
   <text x="70" y="293" class="small">Responsive UI and API snapshots</text>
+  <text x="70" y="317" class="small">Same-origin guest HTTP gateway</text>
   <rect x="352" y="156" width="535" height="308" rx="12" class="node"/>
   <text x="374" y="184" class="tag">RENDER</text>
   <text x="374" y="216" class="section">FastAPI modular monolith</text>
@@ -97,5 +98,5 @@
   <text x="928" y="640" class="body">Answers and tool selection</text>
   <text x="928" y="664" class="small">Validation and execution stay in StayOS</text>
 
-  <text x="52" y="726" class="small">Guest access is scoped to the checked-in stay. A room QR starts credential exchange.</text>
+  <text x="52" y="726" class="small">A permanent room QR identifies the room. A one-time code starts the guest session.</text>
 </svg>

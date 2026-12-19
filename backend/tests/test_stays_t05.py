@@ -195,7 +195,7 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
 
     app.dependency_overrides[get_db] = _override_db
     try:
-        client = TestClient(app)
+        client = TestClient(app, base_url="https://testserver")
         rec_hdr = {"Authorization": f"Bearer {_make_jwt(priv, sub=str(reception_id))}"}
         kit_hdr = {"Authorization": f"Bearer {_make_jwt(priv, sub=str(kitchen_id))}"}
         oth_hdr = {"Authorization": f"Bearer {_make_jwt(priv, sub=str(owner_b_id))}"}
@@ -335,6 +335,20 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
         cred = replaced.json()["credential"]
         gs_id = uuid.UUID(replaced.json()["guest_session_id"])
 
+        # Preparing the response can fail before the client receives its session.
+        # Keep the original credential usable if the exchange transaction rolls back.
+        def fail_cookie(*args, **kwargs):
+            raise RuntimeError("synthetic cookie serialization failure")
+
+        with monkeypatch.context() as cookie_failure:
+            cookie_failure.setattr(Response, "set_cookie", fail_cookie)
+            with pytest.raises(RuntimeError, match="synthetic cookie serialization failure"):
+                client.post("/api/v1/guest/session/exchange", json={"credential": cred})
+        with SessionLocal() as session:
+            row = session.get(GuestSession, gs_id)
+            assert row.exchange_code_hash == hash_guest_token(cred)
+            assert row.exchanged_at is None and row.token_hash is None
+
         # Wrong room QR context fails exchange
         assert (
             client.post(
@@ -379,11 +393,22 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
         assert me_bearer.json()["guest_name"] == "Meera Nair"
         assert me_bearer.json()["room_number"] == "203"
 
+        assert client.get("/api/v1/guest/me").status_code == 200
+        assert client.delete("/api/v1/guest/session").status_code == 403
+        logout = client.delete(
+            "/api/v1/guest/session",
+            headers={"Authorization": f"Bearer {session_token}"},
+        )
+        assert logout.status_code == 204
+        assert client.get("/api/v1/guest/me").status_code == 401
+        assert client.get("/api/v1/guest/me", headers={"Authorization": f"Bearer {session_token}"}).status_code == 401
+
         # 4. Expired session rejected (401)
         with SessionLocal() as session:
             gs_row = session.get(GuestSession, gs_id)
             assert gs_row is not None
             gs_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            gs_row.revoked_at = None
             session.commit()
 
         assert (
@@ -480,7 +505,7 @@ def test_guest_session_exchange_handles_zoneinfo_etc_utc_from_db(monkeypatch) ->
         "app.core.security.get_settings",
         lambda: Settings(app_env="production", rate_limit_enabled=False),
     )
-    app.dependency_overrides[get_db] = lambda: SimpleNamespace()
+    app.dependency_overrides[get_db] = lambda: SimpleNamespace(commit=lambda: None)
     try:
         client = TestClient(app)
         res = client.post(

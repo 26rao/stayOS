@@ -314,6 +314,7 @@ export default function StaffReservationsPage() {
 
         {visibleAccess && (
           <GuestAccessPanel
+            hotelName={hotelSlug === "banyan-courtyard-demo" ? "The Banyan Courtyard" : (activeMembership?.hotel_name ?? "StayOS")}
             key={visibleAccess.stayId}
             room={visibleAccess.roomNumber}
             timeZone={activeMembership?.hotel_timezone}

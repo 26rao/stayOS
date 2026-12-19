@@ -21,7 +21,7 @@ import {
   ErrorBanner,
   Skeleton,
 } from "@/components/ui/primitives";
-import { ApiError, clearGuestToken, getGuestToken, guestFetch } from "@/lib/api";
+import { ApiError, guestFetch } from "@/lib/api";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface GuestMe {
@@ -312,9 +312,14 @@ export default function GuestHomePage() {
     await Promise.all([loadOrders(), loadRequests(), loadInvoice(), loadMenu()]);
   }, [loadInvoice, loadMenu, loadOrders, loadRequests]);
 
+  const getRealtimeProtocols = useCallback(async () => {
+    const { ticket } = await guestFetch<{ ticket: string }>("/api/v1/guest/realtime-ticket", { method: "POST" });
+    return ["stayos-guest-v1", ticket];
+  }, []);
+
   const realtimeStatus = useRealtimeSync({
     path: "/api/v1/ws/guest",
-    token: getGuestToken(),
+    getProtocols: getRealtimeProtocols,
     enabled: Boolean(guest),
     onSync: syncGuestSnapshot,
   });
@@ -339,7 +344,7 @@ export default function GuestHomePage() {
       setInvoice(invRes);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
-        clearGuestToken();
+        setGuest(null);
         router.replace("/guest/access");
         return;
       }
@@ -511,9 +516,17 @@ export default function GuestHomePage() {
     }
   }
 
-  function handleSignOut() {
-    clearGuestToken();
-    router.push("/guest/access");
+  async function handleSignOut() {
+    try {
+      await guestFetch<void>("/api/v1/guest/session", { method: "DELETE" });
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        setError("Your session couldn't be locked. Try again before handing over this device.");
+        return;
+      }
+    }
+    setGuest(null);
+    router.replace("/guest/access");
   }
 
   return (
@@ -542,7 +555,7 @@ export default function GuestHomePage() {
               size="sm"
               aria-label="Lock session"
               className="min-h-11 min-w-11"
-              onClick={handleSignOut}
+              onClick={() => void handleSignOut()}
             >
               <IconLogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Lock session</span>

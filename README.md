@@ -52,6 +52,8 @@ The hosted demo is backed by synthetic records for The Banyan Courtyard, a ficti
 
 Reservation recovery is deployed to Vercel and Render. Guests can compare multi-room stays, eligible extra beds, nearby dates, and itineraries with one room transfer. Four QStash schedules are active. [Release verification](PROGRESS.md#reservation-recovery-release)
 
+The guest-access refinement is a local release candidate. It uses first-party session cookies and adds a printable room QR card. The linked evidence shows an isolated browser run. Physical mobile validation and deployment approval are pending. [QA report](docs/live-qa-report.md) · [Mobile guest portal test](docs/screenshots/live-qa/guest-portal-refinement-isolated.png)
+
 ## Features
 
 | Capability | Description |
@@ -67,7 +69,7 @@ Reservation recovery is deployed to Vercel and Render. Guests can compare multi-
 
 ## Architecture
 
-Vercel serves Next.js and Render runs FastAPI. Supabase provides staff authentication and PostgreSQL with pgvector. Upstash QStash sends signed scheduled jobs to Render. Redis delivers committed event notifications to authorized WebSocket clients. LangGraph uses Groq inference and FastEmbed-backed hybrid retrieval.
+Vercel serves Next.js and Render runs FastAPI. Supabase provides staff authentication and PostgreSQL with pgvector. Upstash QStash sends signed scheduled jobs to Render. Redis delivers committed event notifications to authorized WebSocket clients. LangGraph uses Groq inference and FastEmbed-backed hybrid retrieval. The diagram includes the guest HTTP gateway on the refinement branch.
 
 ![StayOS hosted architecture with Vercel, Render, Supabase, Redis, QStash and Groq](docs/assets/architecture.svg)
 

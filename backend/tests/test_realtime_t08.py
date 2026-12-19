@@ -166,6 +166,79 @@ def _setup_t08_fixture(SessionLocal):
         }
 
 
+def test_guest_websocket_ticket_is_single_use_and_rechecks_session(monkeypatch) -> None:
+    from app.core.errors import AppError
+    from app.modules.realtime import router as realtime
+    from app.modules.stays.dependencies import get_current_guest
+    from app.modules.stays.service import hash_guest_token
+
+    origin = "https://guest.example"
+    settings = Settings(redis_url="redis://127.0.0.1:6379", frontend_base_url=origin)
+    guest = SimpleNamespace(stay_id=uuid.uuid4())
+    active = True
+    entries = {}
+
+    class TicketStore:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        async def set(self, key, value, *, ex):
+            assert ex == 30
+            assert value == hash_guest_token("synthetic-session-token")
+            entries[key] = value
+
+        async def getdel(self, key):
+            return entries.pop(key, None)
+
+    def authorize(_db, session_hash):
+        assert session_hash == hash_guest_token("synthetic-session-token")
+        if not active:
+            raise AppError(401, "unauthenticated", "Guest session expired or revoked")
+        return guest
+
+    async def stream(websocket, channel, reauthorize):
+        assert reauthorize().stay_id == guest.stay_id
+        await websocket.send_json({"channel": channel})
+
+    monkeypatch.setattr(realtime, "get_settings", lambda: settings)
+    monkeypatch.setattr(realtime, "build_async_redis_client", lambda _url: TicketStore())
+    monkeypatch.setattr(realtime, "resolve_active_guest_session_by_hash", authorize)
+    monkeypatch.setattr(realtime, "_stream_channel", stream)
+    monkeypatch.setitem(app.dependency_overrides, get_current_guest, lambda: guest)
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: iter((None,)))
+
+    client = TestClient(app)
+    assert client.post("/api/v1/guest/realtime-ticket").status_code == 401
+    auth = {"Authorization": "Bearer synthetic-session-token"}
+    issued = client.post("/api/v1/guest/realtime-ticket", headers=auth)
+    assert issued.status_code == 200
+    protocols = [realtime.GUEST_WS_PROTOCOL, issued.json()["ticket"]]
+    with pytest.raises(WebSocketDisconnect) as invalid_origin:
+        with client.websocket_connect("/api/v1/ws/guest", subprotocols=protocols):
+            pass
+    assert invalid_origin.value.code == 4401
+
+    with client.websocket_connect("/api/v1/ws/guest", headers={"Origin": origin}, subprotocols=protocols) as guest_ws:
+        assert guest_ws.accepted_subprotocol == realtime.GUEST_WS_PROTOCOL
+        assert str(guest.stay_id) in guest_ws.receive_json()["channel"]
+    with pytest.raises(WebSocketDisconnect) as replay:
+        with client.websocket_connect("/api/v1/ws/guest", headers={"Origin": origin}, subprotocols=protocols):
+            pass
+    assert replay.value.code == 4401
+
+    ticket = client.post("/api/v1/guest/realtime-ticket", headers=auth).json()["ticket"]
+    active = False
+    with pytest.raises(WebSocketDisconnect) as revoked:
+        with client.websocket_connect(
+            "/api/v1/ws/guest", headers={"Origin": origin}, subprotocols=[realtime.GUEST_WS_PROTOCOL, ticket],
+        ):
+            pass
+    assert revoked.value.code == 4401
+
+
 def test_outbox_atomicity_payload_privacy_worker_backoff_and_websocket_sync(
     migrated_test_engine, monkeypatch
 ) -> None:
@@ -238,15 +311,31 @@ def test_outbox_atomicity_payload_privacy_worker_backoff_and_websocket_sync(
                 pass
         assert exc_guest_unauth.value.code == 4401
 
+        origin = {"Origin": settings.frontend_base_url}
+        issued = client.post("/api/v1/guest/realtime-ticket", headers=g_hdr)
+        assert issued.status_code == 200
+        guest_protocols = ["stayos-guest-v1", issued.json()["ticket"]]
+        with pytest.raises(WebSocketDisconnect) as invalid_origin:
+            with client.websocket_connect(
+                "/api/v1/ws/guest", headers={"Origin": "https://unapproved.invalid"}, subprotocols=guest_protocols,
+            ):
+                pass
+        assert invalid_origin.value.code == 4401
+
         # 3. Two authenticated WebSocket sessions (staff + guest) receive committed Redis events
         with (
             client.websocket_connect(
                 f"/api/v1/ws/hotels/{ids['hotel_a_id']}?token={kit_jwt}"
             ) as staff_ws,
             client.websocket_connect(
-                f"/api/v1/ws/guest?token={ids['guest_token']}"
+                "/api/v1/ws/guest", headers=origin, subprotocols=guest_protocols,
             ) as guest_ws,
         ):
+            assert guest_ws.accepted_subprotocol == "stayos-guest-v1"
+            with pytest.raises(WebSocketDisconnect) as replay:
+                with client.websocket_connect("/api/v1/ws/guest", headers=origin, subprotocols=guest_protocols):
+                    pass
+            assert replay.value.code == 4401
             # Ping/pong sanity check
             staff_ws.send_text("ping")
             assert staff_ws.receive_text() == "pong"

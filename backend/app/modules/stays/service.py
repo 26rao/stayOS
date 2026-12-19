@@ -292,17 +292,10 @@ def exchange_guest_credential(
     guest_session.expires_at = _stay_expiry_utc(
         reservation.departure_date, hotel.timezone, now_utc
     )
-    session.commit()
-    session.refresh(guest_session)
-    expires_at_utc = (
-        guest_session.expires_at.replace(tzinfo=timezone.utc)
-        if guest_session.expires_at.tzinfo is None
-        else guest_session.expires_at.astimezone(timezone.utc)
-    )
 
     out = GuestSessionExchangeOut(
         session_token=session_token,
-        expires_at=expires_at_utc,
+        expires_at=guest_session.expires_at,
         stay_id=stay.id,
         hotel_id=hotel.id,
         hotel_name=hotel.name,
@@ -315,6 +308,10 @@ def resolve_active_guest_session(session: Session, raw_token: str) -> GuestMeOut
     token = raw_token.strip()
     if not token:
         raise AppError(401, "unauthenticated", "Guest session token required")
+    return resolve_active_guest_session_by_hash(session, hash_guest_token(token))
+
+
+def resolve_active_guest_session_by_hash(session: Session, token_hash: str) -> GuestMeOut:
 
     row = session.execute(
         select(GuestSession, Stay, Reservation, Guest, Room, Hotel)
@@ -338,7 +335,7 @@ def resolve_active_guest_session(session: Session, raw_token: str) -> GuestMeOut
             (Room.id == Stay.room_id) & (Room.hotel_id == Stay.hotel_id),
         )
         .join(Hotel, Hotel.id == Stay.hotel_id)
-        .where(GuestSession.token_hash == hash_guest_token(token))
+        .where(GuestSession.token_hash == token_hash)
     ).first()
 
     if row is None:

@@ -2,21 +2,33 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
+import secrets
 import uuid
+from collections.abc import Callable
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from redis.exceptions import RedisError
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.security import _allowed_origin
 from app.db.session import get_db
 from app.modules.auth.jwt import verify_jwt_token
 from app.modules.auth.service import get_active_membership
 from app.modules.realtime.publisher import hotel_channel, stay_channel
-from app.modules.stays.dependencies import GUEST_SESSION_COOKIE_NAME
-from app.modules.stays.service import resolve_active_guest_session
+from app.modules.stays.dependencies import GUEST_SESSION_COOKIE_NAME, get_current_guest, get_guest_session_token
+from app.modules.stays.schemas import GuestMeOut
+from app.modules.stays.service import hash_guest_token, resolve_active_guest_session_by_hash
 
 router = APIRouter(tags=["realtime"])
+GUEST_WS_PROTOCOL = "stayos-guest-v1"
+
+
+def _guest_ticket_key(ticket: str) -> str:
+    return f"stayos:guest_ws:{hash_guest_token(ticket)}"
 
 
 def build_async_redis_client(redis_url: str) -> aioredis.Redis:
@@ -50,7 +62,9 @@ def _short_lived_db(websocket: WebSocket):
             gen.close()
 
 
-async def _stream_channel(websocket: WebSocket, channel: str) -> None:
+async def _stream_channel(
+    websocket: WebSocket, channel: str, authorize: Callable[[], GuestMeOut] | None = None,
+) -> None:
     settings = get_settings()
     if not settings.normalized_redis_url:
         await websocket.close(code=1011)
@@ -68,6 +82,12 @@ async def _stream_channel(websocket: WebSocket, channel: str) -> None:
             if msg and msg.get("type") == "message":
                 data = msg.get("data")
                 if isinstance(data, str):
+                    if authorize is not None:
+                        try:
+                            await run_in_threadpool(authorize)
+                        except AppError:
+                            await websocket.close(code=4401)
+                            return
                     await websocket.send_text(data)
             await asyncio.sleep(0.05)
 
@@ -123,21 +143,64 @@ async def ws_hotel_events(websocket: WebSocket, hotel_id: uuid.UUID) -> None:
     await _stream_channel(websocket, hotel_channel(hotel_id))
 
 
+@router.post("/guest/realtime-ticket")
+async def create_guest_realtime_ticket(
+    _guest: GuestMeOut = Depends(get_current_guest),
+    raw_token: str = Depends(get_guest_session_token),
+) -> dict[str, str]:
+    redis_url = get_settings().normalized_redis_url
+    if not redis_url:
+        raise AppError(503, "realtime_unavailable", "Live updates are temporarily unavailable")
+    ticket = secrets.token_urlsafe(24)
+    try:
+        async with build_async_redis_client(redis_url) as client:
+            await client.set(_guest_ticket_key(ticket), hash_guest_token(raw_token.strip()), ex=30)
+    except RedisError as exc:
+        raise AppError(503, "realtime_unavailable", "Live updates are temporarily unavailable") from exc
+    return {"ticket": ticket}
+
+
 @router.websocket("/ws/guest")
 async def ws_guest_events(websocket: WebSocket) -> None:
-    raw_token = _extract_bearer_or_query_token(websocket) or websocket.cookies.get(
-        GUEST_SESSION_COOKIE_NAME, ""
-    ).strip()
-    if not raw_token:
+    protocols = websocket.scope.get("subprotocols", [])
+    selected_protocol = None
+    if protocols and protocols[0] == GUEST_WS_PROTOCOL:
+        settings = get_settings()
+        if (
+            len(protocols) != 2
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32}", protocols[1])
+            or not _allowed_origin(websocket.headers.get("origin", ""), settings)
+            or not settings.normalized_redis_url
+        ):
+            await websocket.close(code=4401)
+            return
+        try:
+            async with build_async_redis_client(settings.normalized_redis_url) as client:
+                session_hash = await client.getdel(_guest_ticket_key(protocols[1]))
+        except RedisError:
+            await websocket.close(code=1011)
+            return
+        selected_protocol = GUEST_WS_PROTOCOL
+    else:
+        # Preserve existing guests and API clients during the frontend rollout.
+        raw_token = _extract_bearer_or_query_token(websocket) or websocket.cookies.get(
+            GUEST_SESSION_COOKIE_NAME, ""
+        ).strip()
+        session_hash = hash_guest_token(raw_token) if raw_token else None
+
+    if not session_hash:
         await websocket.close(code=4401)
         return
 
-    try:
+    def authorize() -> GuestMeOut:
         with _short_lived_db(websocket) as db:
-            guest = resolve_active_guest_session(db, raw_token)
+            return resolve_active_guest_session_by_hash(db, session_hash)
+
+    try:
+        guest = await run_in_threadpool(authorize)
     except AppError:
         await websocket.close(code=4401)
         return
 
-    await websocket.accept()
-    await _stream_channel(websocket, stay_channel(guest.stay_id))
+    await websocket.accept(subprotocol=selected_protocol)
+    await _stream_channel(websocket, stay_channel(guest.stay_id), authorize)

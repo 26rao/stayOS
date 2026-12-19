@@ -33,8 +33,6 @@ export class ApiError extends Error {
 
 const TOKEN_STORAGE_KEY = "stayos_access_token";
 const ACTIVE_HOTEL_STORAGE_KEY = "stayos_active_hotel_id";
-const GUEST_TOKEN_STORAGE_KEY = "stayos_guest_token";
-const GUEST_CSRF_STORAGE_KEY = "stayos_csrf_token";
 export const STAFF_SESSION_EXPIRED = "stayos:staff-session-expired";
 
 export function getApiBaseUrl(): string {
@@ -45,8 +43,11 @@ export function getApiBaseUrl(): string {
 }
 
 export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function setStoredToken(token: string): void {
@@ -85,35 +86,6 @@ async function performFetch(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-export function getGuestToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY);
-}
-
-export function setGuestToken(token: string): void {
-  if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(GUEST_TOKEN_STORAGE_KEY, token);
-  }
-}
-
-export function clearGuestToken(): void {
-  if (typeof window !== "undefined") {
-    window.sessionStorage.removeItem(GUEST_TOKEN_STORAGE_KEY);
-    window.sessionStorage.removeItem(GUEST_CSRF_STORAGE_KEY);
-  }
-}
-
-export function getCsrfToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.sessionStorage.getItem(GUEST_CSRF_STORAGE_KEY);
-}
-
-export function setCsrfToken(token: string): void {
-  if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(GUEST_CSRF_STORAGE_KEY, token);
-  }
-}
-
 export function getCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
   const target = `${name}=`;
@@ -130,7 +102,6 @@ export async function guestFetch<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const token = getGuestToken();
   const headers = new Headers(init.headers);
   if (
     init.body &&
@@ -139,23 +110,20 @@ export async function guestFetch<T>(
   ) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
   const method = (init.method || "GET").toUpperCase();
   if (
     ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
     !headers.has("X-CSRF-Token")
   ) {
-    const csrf = getCookie("stayos_csrf_token") || getCsrfToken();
+    const csrf = getCookie("stayos_csrf_token");
     if (csrf) {
       headers.set("X-CSRF-Token", csrf);
     }
   }
 
-  const res = await performFetch(`${getApiBaseUrl()}${path}`, {
+  const res = await performFetch(path, {
     ...init,
-    credentials: "include",
+    credentials: "same-origin",
     headers,
   });
 
@@ -167,7 +135,7 @@ export async function guestFetch<T>(
     throw new ApiError(res.status, body);
   }
 
-  return (await res.json()) as T;
+  return res.status === 204 ? (undefined as T) : (await res.json()) as T;
 }
 
 export async function signInWithSupabasePassword(

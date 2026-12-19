@@ -17,6 +17,7 @@ interface RealtimeEventPayload {
 export interface UseRealtimeSyncOptions {
   path: string | null;
   token?: string | null;
+  getProtocols?: () => Promise<string[]>;
   enabled?: boolean;
   onSync: () => void | Promise<void>;
 }
@@ -36,6 +37,7 @@ export function computeBackoffMs(attempt: number): number {
 export function useRealtimeSync({
   path,
   token,
+  getProtocols,
   enabled = true,
   onSync,
 }: UseRealtimeSyncOptions): RealtimeStatus {
@@ -56,11 +58,26 @@ export function useRealtimeSync({
     let hasConnectedBefore = false;
     const seenEventIds = new Set<string>();
 
-    function connect() {
+    function scheduleReconnect() {
+      if (disposed) return;
+      setStatus("reconnecting");
+      timer = setTimeout(() => void connect(), computeBackoffMs(attempt));
+      attempt += 1;
+    }
+
+    async function connect() {
       if (disposed || !path) return;
       setStatus(hasConnectedBefore ? "reconnecting" : "connecting");
 
-      const socket = new WebSocket(buildWebSocketUrl(path, token));
+      let socket: WebSocket;
+      try {
+        const protocols = await getProtocols?.();
+        if (disposed) return;
+        socket = new WebSocket(buildWebSocketUrl(path, token), protocols);
+      } catch {
+        scheduleReconnect();
+        return;
+      }
       ws = socket;
 
       socket.onopen = () => {
@@ -94,20 +111,14 @@ export function useRealtimeSync({
         void onSyncRef.current();
       };
 
-      socket.onclose = () => {
-        if (disposed) return;
-        setStatus("reconnecting");
-        const delay = computeBackoffMs(attempt);
-        attempt += 1;
-        timer = setTimeout(connect, delay);
-      };
+      socket.onclose = scheduleReconnect;
 
       socket.onerror = () => {
         socket.close();
       };
     }
 
-    connect();
+    void connect();
 
     return () => {
       disposed = true;
@@ -116,7 +127,7 @@ export function useRealtimeSync({
         ws.close();
       }
     };
-  }, [enabled, path, token]);
+  }, [enabled, getProtocols, path, token]);
 
   return status;
 }

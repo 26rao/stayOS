@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -14,7 +15,9 @@ from app.modules.auth.dependencies import HotelContext, require_hotel_membership
 from app.modules.stays.dependencies import (
     GUEST_SESSION_COOKIE_NAME,
     get_current_guest,
+    get_guest_session_token,
 )
+from app.modules.stays.models import GuestSession
 from app.modules.stays.schemas import (
     GuestCredentialIssueOut,
     GuestCredentialIssueRequest,
@@ -30,6 +33,7 @@ from app.modules.stays.service import (
     exchange_guest_credential,
     generate_room_qr,
     get_public_room_access_info,
+    hash_guest_token,
     issue_guest_session_credential,
 )
 
@@ -157,6 +161,8 @@ def post_exchange_guest_session(
         path="/",
     )
     out.csrf_token = csrf_token
+    # A cookie or response preparation failure must roll back code consumption.
+    db.commit()
     return out
 
 
@@ -165,3 +171,22 @@ def get_guest_me(
     guest: GuestMeOut = Depends(get_current_guest),
 ) -> GuestMeOut:
     return guest
+
+
+@router.delete("/guest/session", status_code=status.HTTP_204_NO_CONTENT)
+def delete_guest_session(
+    response: Response,
+    raw_token: str = Depends(get_guest_session_token),
+    db: Session = Depends(get_db),
+) -> None:
+    db.execute(
+        update(GuestSession)
+        .where(
+            GuestSession.token_hash == hash_guest_token(raw_token.strip()),
+            GuestSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(timezone.utc))
+    )
+    db.commit()
+    response.delete_cookie(GUEST_SESSION_COOKIE_NAME, httponly=True)
+    response.delete_cookie(CSRF_COOKIE_NAME)

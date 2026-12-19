@@ -122,7 +122,7 @@ def test_cross_site_vercel_render_cookie_cors_csrf_and_qr_url(
     )
     monkeypatch.setattr("app.modules.stays.router.get_settings", lambda: prod_settings)
     monkeypatch.setattr("app.core.security.get_settings", lambda: prod_settings)
-    app.dependency_overrides[get_db] = lambda: SimpleNamespace()
+    app.dependency_overrides[get_db] = lambda: SimpleNamespace(commit=lambda: None)
     reset_rate_limiter()
     try:
         client = TestClient(app)

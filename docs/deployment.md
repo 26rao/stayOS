@@ -78,7 +78,7 @@ Set these **Environment Variables** on Render (replace placeholders with your ac
 | `QSTASH_TOKEN` | `<YOUR_QSTASH_TOKEN>` | QStash REST API token (Secret — never expose on frontend) |
 | `QSTASH_CURRENT_SIGNING_KEY` | `<YOUR_QSTASH_CURRENT_KEY>` | HS256 JWT verification key for `Upstash-Signature` (Secret) |
 | `QSTASH_NEXT_SIGNING_KEY` | `<YOUR_QSTASH_NEXT_KEY>` | Secondary QStash signing key for zero-downtime key rotation (Secret) |
-| `COOKIE_SAMESITE` | `auto` | Emits `SameSite=None; Secure` automatically for HTTPS Vercel <-> Render cookies |
+| `COOKIE_SAMESITE` | `auto` | Controls direct FastAPI clients. The guest web gateway applies host-only `SameSite=Lax` cookies on the frontend origin. |
 | `FRONTEND_BASE_URL` | `https://<your-app>.vercel.app` | **Required so room QR codes embed the Vercel URL, not `localhost`** |
 | `CORS_ORIGINS` | `https://<your-app>.vercel.app` | Exact HTTPS Vercel origin (comma-separated if adding a custom domain; `*` is disallowed) |
 | `SUPABASE_URL` | `https://<PROJECT_REF>.supabase.co` | Used to derive JWKS and issuer |
@@ -186,8 +186,9 @@ Never run local Celery Beat while QStash schedules are also active against the s
 
 ## 5. Cross-Site Security Verification (`vercel.app` <-> `onrender.com`)
 
-- **HTTPS & WSS:** `frontend/lib/useRealtimeSync.ts` converts `https://<api>.onrender.com` to `wss://<api>.onrender.com/api/v1/ws/...`.
-- **Cross-site Cookies & CSRF:** Because `*.vercel.app` and `*.onrender.com` are cross-site, `COOKIE_SAMESITE=auto` emits `SameSite=None; Secure; HttpOnly` on `stayos_guest_session` and `SameSite=None; Secure` on `stayos_csrf_token`. `frontend/app/guest/access/page.tsx` caches the exchanged `csrf_token` in `sessionStorage` so `guestFetch` still sends `X-CSRF-Token` cross-origin while `Origin` checks in `backend/app/core/security.py` reject unauthorized origins (`403 csrf_invalid_origin`).
+- The guest web app sends HTTP requests to the allowlisted Next.js guest gateway on its own origin. The gateway strips session tokens from the browser response body and issues host-only cookies with `SameSite=Lax` and `Secure` on HTTPS. The guest session cookie remains `HttpOnly`. The CSRF cookie supplies `X-CSRF-Token`, and FastAPI still validates the token pair and allowed origin. [HTTP cookies](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies)
+- Guest WebSockets connect directly to Render through the existing WebSocket URL. A same-origin HTTP request fetches a 30-second ticket, which the browser sends in the handshake subprotocol. Redis consumes it once. Existing staff connections and QStash destinations stay on Render.
+- Deploy the API before the new frontend because the gateway uses the guest ticket and session-lock routes. A guest who entered on a previous release may need a fresh code when switching to the first-party session.
 - **QR Codes:** `generate_room_qr` uses `FRONTEND_BASE_URL`, producing `https://<your-app>.vercel.app/guest/access?hotel=banyan-courtyard-demo&room=203` (scan directly with a phone).
 
 ---
@@ -209,6 +210,6 @@ If recovery requires the archive, restore to a fresh isolated PostgreSQL databas
 | `502` or OOM restart on Render Free | Using PyTorch `requirements-embeddings.txt` instead of default `fastembed` | Ensure Render installs `requirements.txt` only and sets `RAG_EMBEDDING_PROVIDER=fastembed` (`~205 MB` RSS vs `~500–644 MB` for PyTorch) |
 | `401 invalid_qstash_signature` on QStash callbacks | `BACKEND_PUBLIC_URL` missing/mismatched or wrong `QSTASH_*_SIGNING_KEY` | Verify `BACKEND_PUBLIC_URL=https://<your-api>.onrender.com` (no trailing slash) and copy current + next signing keys from Upstash Console |
 | `409 scheduler_mode_mismatch` on `/api/v1/internal/qstash/*` | `AUTOMATION_SCHEDULER` still set to `celery` | Set `AUTOMATION_SCHEDULER=qstash` on Render (and do not run local Celery Beat simultaneously) |
-| `403 csrf_invalid` or missing guest cookie across domains | `CORS_ORIGINS` / `FRONTEND_BASE_URL` still set to `http://localhost:3000` or `COOKIE_SAMESITE=lax` | Set `FRONTEND_BASE_URL` and `CORS_ORIGINS` to exact `https://<your-app>.vercel.app` and `COOKIE_SAMESITE=auto` (or `none`) |
+| `403 csrf_invalid` or missing guest session | The frontend origin or first-party cookie is missing or the CSRF header does not match | Set `FRONTEND_BASE_URL` and `CORS_ORIGINS` to the exact deployed frontend. Verify the exchange response sets both cookies under the frontend host and `/api/v1/guest/me` succeeds. |
 | `429 llm_quota_exhausted` during concierge demo | Groq free tier `8,000` TPM / `1,000` RPD reached | Wait `Retry-After` window (~few seconds for TPM) or switch `RAG_CHAT_MODEL=openai/gpt-oss-20b` |
 | WebSocket stays `"reconnecting"` | `NEXT_PUBLIC_API_BASE_URL` has trailing slash or non-`rediss://` Upstash URL | Ensure `NEXT_PUBLIC_API_BASE_URL=https://<api>.onrender.com` and Upstash URL uses `rediss://` |
