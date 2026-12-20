@@ -32,8 +32,23 @@ export class ApiError extends Error {
 }
 
 const TOKEN_STORAGE_KEY = "stayos_access_token";
+const REFRESH_STORAGE_KEY = "stayos_staff_refresh";
 const ACTIVE_HOTEL_STORAGE_KEY = "stayos_active_hotel_id";
 export const STAFF_SESSION_EXPIRED = "stayos:staff-session-expired";
+
+interface StaffSession {
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: number;
+}
+
+interface StaffRefresh {
+  token: string;
+  expiresAt: number;
+}
+
+let refreshingStaffSession: { token: string; promise: Promise<string | null> } | null = null;
+let staffSessionGeneration = 0;
 
 export function getApiBaseUrl(): string {
   return (
@@ -50,15 +65,39 @@ export function getStoredToken(): string | null {
   }
 }
 
-export function setStoredToken(token: string): void {
+export function setStoredStaffSession(session: StaffSession): void {
+  staffSessionGeneration++;
+  storeStaffTokens(session);
+}
+
+function storeStaffTokens(session: StaffSession): void {
   if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
+    window.sessionStorage.setItem(TOKEN_STORAGE_KEY, session.access_token);
+    if (session.refresh_token) {
+      window.sessionStorage.setItem(REFRESH_STORAGE_KEY, JSON.stringify({
+        token: session.refresh_token,
+        expiresAt: session.expires_in ? Date.now() + session.expires_in * 1_000 : 0,
+      } satisfies StaffRefresh));
+    } else {
+      window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+    }
+  }
+}
+
+function getStoredStaffRefresh(): StaffRefresh | null {
+  try {
+    const value = window.sessionStorage.getItem(REFRESH_STORAGE_KEY);
+    return value ? JSON.parse(value) as StaffRefresh : null;
+  } catch {
+    return null;
   }
 }
 
 export function clearStoredToken(): void {
+  staffSessionGeneration++;
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
     window.sessionStorage.removeItem(ACTIVE_HOTEL_STORAGE_KEY);
   }
 }
@@ -138,10 +177,7 @@ export async function guestFetch<T>(
   return res.status === 204 ? (undefined as T) : (await res.json()) as T;
 }
 
-export async function signInWithSupabasePassword(
-  email: string,
-  password: string,
-): Promise<string> {
+function requestSupabaseToken(grant: "password" | "refresh_token", payload: Record<string, string>) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !anonKey) {
@@ -150,15 +186,19 @@ export async function signInWithSupabasePassword(
     );
   }
 
-  const res = await performFetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
+  return performFetch(`${supabaseUrl}/auth/v1/token?grant_type=${grant}`, {
     method: "POST",
     headers: {
       apikey: anonKey,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(payload),
   });
-  const body = await res.json().catch(() => ({}));
+}
+
+export async function signInWithSupabasePassword(email: string, password: string): Promise<StaffSession> {
+  const res = await requestSupabaseToken("password", { email, password });
+  const body = await res.json().catch(() => ({})) as StaffSession;
   if (!res.ok || !body.access_token) {
     // Return a generic error without exposing provider account/enumeration messages.
     if (res.status >= 500) {
@@ -166,7 +206,44 @@ export async function signInWithSupabasePassword(
     }
     throw new Error("Invalid email or password.");
   }
-  return body.access_token as string;
+  return body;
+}
+
+async function renewStaffToken(previousAccess: string, generation: number): Promise<string | null> {
+  if (generation !== staffSessionGeneration) return null;
+  if (getStoredToken() !== previousAccess) return getStoredToken();
+  const saved = getStoredStaffRefresh();
+  if (!saved?.token) return null;
+  if (refreshingStaffSession?.token === saved.token) return refreshingStaffSession.promise;
+
+  const promise = (async () => {
+    const res = await requestSupabaseToken("refresh_token", { refresh_token: saved.token });
+    if (generation !== staffSessionGeneration) return null;
+    if (getStoredStaffRefresh()?.token !== saved.token || getStoredToken() !== previousAccess) return getStoredToken();
+    if ([400, 401, 403].includes(res.status)) return null;
+    const session = await res.json().catch(() => ({})) as StaffSession;
+    if (!res.ok || !session.access_token || !session.refresh_token) {
+      throw new ApiError(res.ok ? 502 : res.status, {
+        code: "staff_refresh_unavailable", message: "Unable to refresh your session right now. Please retry.",
+      });
+    }
+    if (generation !== staffSessionGeneration) return null;
+    if (getStoredStaffRefresh()?.token !== saved.token || getStoredToken() !== previousAccess) return getStoredToken();
+    storeStaffTokens(session);
+    return session.access_token;
+  })();
+  refreshingStaffSession = { token: saved.token, promise };
+  try {
+    return await promise;
+  } finally {
+    if (refreshingStaffSession?.promise === promise) refreshingStaffSession = null;
+  }
+}
+
+function markStaffTokenExpired(token: string, generation: number) {
+  if (generation !== staffSessionGeneration || token !== getStoredToken()) return;
+  clearStoredToken();
+  window.dispatchEvent(new Event(STAFF_SESSION_EXPIRED));
 }
 
 export async function apiFetch<T>(
@@ -174,7 +251,9 @@ export async function apiFetch<T>(
   init: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(init.headers);
-  const token = headers.has("Authorization") ? null : getStoredToken();
+  const staffRoute = path === "/api/v1/me" || path.startsWith("/api/v1/hotels/");
+  const generation = staffSessionGeneration;
+  let token = staffRoute && !headers.has("Authorization") ? getStoredToken() : null;
   if (
     init.body &&
     !(init.body instanceof FormData) &&
@@ -182,23 +261,34 @@ export async function apiFetch<T>(
   ) {
     headers.set("Content-Type", "application/json");
   }
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
+  let refreshed = false;
+  const expiresAt = token ? getStoredStaffRefresh()?.expiresAt : 0;
+  if (token && expiresAt && expiresAt <= Date.now() + 30_000) {
+    const next = await renewStaffToken(token, generation);
+    if (!next || generation !== staffSessionGeneration) {
+      markStaffTokenExpired(token, generation);
+      throw new ApiError(401, { code: "unauthenticated", message: "Your session expired. Please sign in again." });
+    }
+    token = next;
+    refreshed = true;
+  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const send = () => performFetch(`${getApiBaseUrl()}${path}`, { ...init, headers });
+  let res = await send();
+  // These endpoints verify the bearer before any handler, including uploads, can mutate data.
+  if (res.status === 401 && token && !refreshed && !init.signal?.aborted) {
+    const next = await renewStaffToken(token, generation);
+    if (next && generation === staffSessionGeneration) {
+      void res.body?.cancel().catch(() => undefined);
+      token = next;
+      headers.set("Authorization", `Bearer ${token}`);
+      res = await send();
+    }
   }
 
-  const res = await performFetch(`${getApiBaseUrl()}${path}`, {
-    ...init,
-    headers,
-  });
-
   if (!res.ok) {
-    if (
-      res.status === 401 && token && token === getStoredToken() &&
-      (path === "/api/v1/me" || path.startsWith("/api/v1/hotels/"))
-    ) {
-      clearStoredToken();
-      window.dispatchEvent(new Event(STAFF_SESSION_EXPIRED));
-    }
+    if (res.status === 401 && token) markStaffTokenExpired(token, generation);
     const body = (await res.json().catch(() => ({
       code: "http_error",
       message: res.statusText || "Request failed",

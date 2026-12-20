@@ -15,8 +15,10 @@ export interface RoomQr {
 
 interface GuestAccessProps {
   room: string;
+  bookingReference: string;
   hotelName: string;
   timeZone?: string;
+  now: number;
   qr?: RoomQr;
   credential?: IssuedCredential;
   busy: boolean;
@@ -26,10 +28,11 @@ interface GuestAccessProps {
   onClose: () => void;
 }
 
-export function GuestAccessPanel({ room, hotelName, timeZone, qr, credential, busy, error, onIssue, onLoadQr, onClose }: GuestAccessProps) {
+export function GuestAccessPanel({ room, bookingReference, hotelName, timeZone, now, qr, credential, busy, error, onIssue, onLoadQr, onClose }: GuestAccessProps) {
   const [notice, setNotice] = useState("");
   const qrImage = qr ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}` : undefined;
   const portalUrl = qr?.access_url ?? credential?.access_url;
+  const expired = credential ? Date.parse(credential.expires_at) <= now : false;
   const expires = credential ? new Intl.DateTimeFormat("en-IN", {
     dateStyle: "medium", timeStyle: "short", timeZone,
   }).format(new Date(credential.expires_at)) : null;
@@ -44,6 +47,19 @@ export function GuestAccessPanel({ room, hotelName, timeZone, qr, credential, bu
     }
   }
 
+  async function copyCode() {
+    if (!credential || Date.parse(credential.expires_at) <= Date.now()) {
+      setNotice("This code has expired. Issue a fresh access code.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(credential.credential);
+      setNotice("One-time access code copied.");
+    } catch {
+      setNotice("Select and copy the one-time code shown above.");
+    }
+  }
+
   return (
     <Card className="border-forest/20 bg-forest-soft p-4 sm:p-5" aria-label="Guest access">
       <div className="flex items-start justify-between gap-3">
@@ -54,6 +70,7 @@ export function GuestAccessPanel({ room, hotelName, timeZone, qr, credential, bu
         </div>
         <Button type="button" size="sm" variant="secondary" onClick={onClose}>Close</Button>
       </div>
+      <p className="mt-3 text-sm text-ink-muted">Booking reference <span className="font-semibold text-ink">{bookingReference}</span></p>
       <div className="mt-4 flex flex-wrap items-start gap-5">
         <div className="grid justify-items-start gap-2">
           {qrImage ? (
@@ -69,13 +86,16 @@ export function GuestAccessPanel({ room, hotelName, timeZone, qr, credential, bu
           {credential && (
             <>
               <p className="text-xs font-semibold text-ink-muted">One-time guest access code</p>
-              <code className="block break-all rounded-control bg-white p-2 text-sm font-semibold text-forest">{credential.credential}</code>
+              {expired ? <p className="text-sm text-ink">Code expired. Issue a fresh access code.</p> : (
+                <code className="block break-all rounded-control bg-white p-2 text-sm font-semibold text-forest">{credential.credential}</code>
+              )}
               <p className="text-xs text-ink-muted">Expires <time dateTime={credential.expires_at}>{expires}</time>{timeZone ? " (hotel time)" : ""}.</p>
             </>
           )}
           <div className="flex flex-wrap gap-2">
             {portalUrl && <Button type="button" size="sm" variant="secondary" onClick={copyLink}>Copy guest portal link</Button>}
-            <Button type="button" size="sm" disabled={busy} onClick={onIssue}>{credential ? "Reissue access code" : "Issue access code"}</Button>
+            {credential && !expired && <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={copyCode}>Copy access code</Button>}
+            <Button type="button" size="sm" disabled={busy} onClick={() => { setNotice(""); onIssue(); }}>{credential ? "Reissue access code" : "Issue access code"}</Button>
           </div>
           {portalUrl && <a href={portalUrl} className="block break-all text-xs text-forest underline">{portalUrl}</a>}
           <p className="text-xs text-ink-muted">Reissuing replaces unused codes. Existing signed-in guest sessions last until checkout or expiry.</p>

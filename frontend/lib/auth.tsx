@@ -19,7 +19,7 @@ import {
   getStoredActiveHotelId,
   getStoredToken,
   setStoredActiveHotelId,
-  setStoredToken,
+  setStoredStaffSession,
   signInWithSupabasePassword,
   type MeResponse,
   type MembershipSummary,
@@ -358,8 +358,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string,
     ): Promise<{ me: MeResponse; role: StaffRole; landingPath: string }> => {
       const generation = ++sessionGeneration.current;
-      const token = await signInWithSupabasePassword(email, password);
-      const me = await fetchMe(token);
+      const session = await signInWithSupabasePassword(email, password);
+      const me = await fetchMe(session.access_token);
       if (generation !== sessionGeneration.current) throw new Error("Sign-in was interrupted. Please try again.");
       if (me.memberships.length === 0) {
         clearStoredToken();
@@ -380,7 +380,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearStoredToken();
         throw new Error(`Unsupported hotel role '${chosen.role}'.`);
       }
-      setStoredToken(token);
+      setStoredStaffSession(session);
       setUser(me);
       setActiveHotelIdState(chosen.hotel_id);
       setStoredActiveHotelId(chosen.hotel_id);

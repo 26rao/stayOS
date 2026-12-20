@@ -266,3 +266,17 @@ No screenshots were taken while entering passwords or showing access codes. Brow
 3. Complete the sign-in, approved synthetic journeys and WebSocket checks before diagnosing any other reported failures.
 
 > Fix QA-001 and QA-002 only. Persist a minimal tenant-scoped booking draft and its applicable recommended options across assistant turns. Resolve a selected option against that state and revalidate availability and price before creating a pending action. Keep explicit confirmation and the existing authorization and idempotency rules. Apply one property-local past-arrival guard across public and AI reservation paths and prevent past arrivals in the booking form. Add focused tests for the reproduced cases. Run a real Groq smoke and a hosted date-validation retest after an authorized deployment. Leave the architecture and the rest of the UI intact.
+
+## December 20 release follow-up
+
+These results supplement the original 113-item audit.
+
+| Workflow | Status | Evidence |
+| --- | --- | --- |
+| Booking reference and credential confusion | PASS | The candidate explains the booking-reference mistake before sending an exchange request. This identifies what happened when an `STY-` reference was entered. A separate failed attempt using a real code remains unconfirmed. |
+| Owner session initialization and expiry recovery | PASS | Playwright fixtures reproduced HTTP 401, refreshed once, and verified the rotated bearer on the owner document list and multipart upload. A revoked refresh returned the user to sign-in. Hosted Supabase verification requires an authenticated role. |
+| Indexed policy persistence and citations | PASS | The hosted tenant stored the PDF as ready, version 1, with two pages and two compatible FastEmbed chunks. The public assistant cited page 2. |
+| Consistent dining policy | FAIL | The hosted answer cited breakfast openings of both 7:00 AM and 7:30 AM. The operator approved retaining the existing guide's hours. The conflicting PDF remains indexed until its replacement is verified. |
+| Signed-in hosted QR and live event delivery | BLOCKED | Requires reception sign-in on the released build and a fresh credential. Isolated browser results are described above. |
+
+The hosted check found seeded reservation `BANYANP-20261217-088` checked in to room 106, with departure on December 21 in the hotel timezone. If it is still active, reception can use it for the QR-only walkthrough. In **Reservations**, search the reference, open **Guest access**, and select **Issue access code**. Download or scan the room QR. On a physical iPhone, open the link in Safari, submit the booking reference once to see the distinction, and then enter the newly issued code. Verify the room and stay, refresh Safari, and check the **Live updates** indicator. Keep the code out of chat and screenshots. For a failure, report the support reference, approximate time, and room number.

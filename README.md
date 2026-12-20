@@ -52,7 +52,7 @@ The hosted demo is backed by synthetic records for The Banyan Courtyard, a ficti
 
 Reservation recovery is deployed to Vercel and Render. Guests can compare multi-room stays, eligible extra beds, nearby dates, and itineraries with one room transfer. Four QStash schedules are active. [Release verification](PROGRESS.md#reservation-recovery-release)
 
-The guest-access refinement is a local release candidate. It uses first-party session cookies and adds a printable room QR card. The linked evidence shows an isolated browser run. Physical mobile validation and deployment approval are pending. [QA report](docs/live-qa-report.md) · [Mobile guest portal test](docs/screenshots/live-qa/guest-portal-refinement-isolated.png)
+Reception provides a room QR or portal link and a separate one-time access code after check-in. Guests use the code to open a first-party browser session. The release evidence tracks hosted QR exchange, refresh, and physical-device coverage separately. [Live QA report](docs/live-qa-report.md) · [Isolated mobile guest portal evidence](docs/screenshots/live-qa/guest-portal-refinement-isolated.png)
 
 ## Features
 
@@ -69,7 +69,7 @@ The guest-access refinement is a local release candidate. It uses first-party se
 
 ## Architecture
 
-Vercel serves Next.js and Render runs FastAPI. Supabase provides staff authentication and PostgreSQL with pgvector. Upstash QStash sends signed scheduled jobs to Render. Redis delivers committed event notifications to authorized WebSocket clients. LangGraph uses Groq inference and FastEmbed-backed hybrid retrieval. The diagram includes the guest HTTP gateway on the refinement branch.
+Vercel serves Next.js and the first-party guest HTTP gateway. Render runs FastAPI. Supabase provides staff authentication and PostgreSQL with pgvector. Upstash QStash sends signed scheduled jobs to Render. Redis delivers committed event notifications to authorized WebSocket clients. LangGraph uses Groq inference and FastEmbed-backed hybrid retrieval.
 
 ![StayOS hosted architecture with Vercel, Render, Supabase, Redis, QStash and Groq](docs/assets/architecture.svg)
 

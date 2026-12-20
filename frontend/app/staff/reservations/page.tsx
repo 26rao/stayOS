@@ -26,6 +26,7 @@ interface GuestAccess {
   stayId: string;
   roomId: string;
   roomNumber: string;
+  bookingReference: string;
   qr?: RoomQr;
   credential?: IssuedCredential;
   busy: boolean;
@@ -234,7 +235,8 @@ export default function StaffReservationsPage() {
 
   function openGuestAccess(reservation: Reservation, stayId: string, issue = false) {
     return loadGuestAccess({
-      hotelId, stayId, roomId: reservation.room_id, roomNumber: reservation.room_number, busy: false,
+      hotelId, stayId, roomId: reservation.room_id, roomNumber: reservation.room_number,
+      bookingReference: reservation.booking_reference, busy: false,
     }, { qr: true, issue });
   }
 
@@ -324,6 +326,7 @@ export default function StaffReservationsPage() {
             hotelName={hotelSlug === "banyan-courtyard-demo" ? "The Banyan Courtyard" : (activeMembership?.hotel_name ?? "StayOS")}
             key={visibleAccess.stayId}
             room={visibleAccess.roomNumber}
+            now={now}
             timeZone={activeMembership?.hotel_timezone}
             {...visibleAccess}
             onIssue={() => void loadGuestAccess(visibleAccess, { issue: true })}

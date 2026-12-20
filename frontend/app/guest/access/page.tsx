@@ -8,6 +8,8 @@ import { IconBed, IconShield } from "@/components/ui/icons";
 import { Badge, Button, Card, ErrorBanner } from "@/components/ui/primitives";
 import { ApiError, apiFetch, guestFetch } from "@/lib/api";
 
+const BOOKING_REFERENCE = /^(?:STY-(?:[0-9a-f]{8}|[0-9a-f]{16})|STG-[0-9a-f]{16}|BANYANP-\d{8}-\d{3})$/i;
+
 interface RoomAccessInfo {
   hotel_name: string;
   hotel_slug: string;
@@ -53,11 +55,16 @@ function GuestAccessForm() {
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (submitting.current || !credential.trim()) return;
-    submitting.current = true;
+    const enteredCode = credential.trim();
+    if (submitting.current || !enteredCode) return;
     setError(null);
     setFailureId(undefined);
     setCanContinue(false);
+    if (BOOKING_REFERENCE.test(enteredCode)) {
+      setError("This is your booking reference, not your guest access code. Please obtain a one-time stay access code from reception after check-in.");
+      return;
+    }
+    submitting.current = true;
     setLoading(true);
     let exchangeAccepted = false;
     try {
@@ -66,7 +73,7 @@ function GuestAccessForm() {
         {
           method: "POST",
           body: JSON.stringify({
-            credential: credential.trim(),
+            credential: enteredCode,
             hotel_slug: hotelSlug || null,
             room_number: roomNumber || null,
           }),

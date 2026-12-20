@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import { IconBookOpen, IconSparkles } from "@/components/ui/icons";
@@ -51,8 +51,8 @@ interface QueryResult {
 
 export default function OwnerKnowledgePage() {
   const { activeMembership, activeRole } = useAuth();
-  const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [index, setIndex] = useState<{ hotelId: string; items: KnowledgeDoc[]; error?: string } | null>(null);
+  const listRequest = useRef(0);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,31 +65,27 @@ export default function OwnerKnowledgePage() {
 
   const hotelId =
     activeRole === "owner" ? activeMembership?.hotel_id ?? "" : "";
+  const currentIndex = index?.hotelId === hotelId ? index : null;
+  const docs = currentIndex?.items ?? [];
 
   const loadDocs = useCallback(async (targetHotelId: string) => {
     if (!targetHotelId) return;
-    setLoading(true);
-    setError(null);
+    const request = ++listRequest.current;
+    setIndex(null);
     try {
       const res = await apiFetch<{ items: KnowledgeDoc[] }>(
         `/api/v1/hotels/${targetHotelId}/knowledge/documents?limit=50`,
       );
-      setDocs(res.items);
+      if (request === listRequest.current) setIndex({ hotelId: targetHotelId, items: res.items });
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load documents",
-      );
-    } finally {
-      setLoading(false);
+      if (request === listRequest.current) setIndex({ hotelId: targetHotelId, items: [],
+        error: err instanceof Error ? err.message : "Failed to load documents" });
     }
   }, []);
 
   useEffect(() => {
-    if (!hotelId) {
-      setLoading(false);
-      return;
-    }
     void loadDocs(hotelId);
+    return () => { listRequest.current++; };
   }, [hotelId, loadDocs]);
 
   async function handleUpload(e: FormEvent) {
@@ -159,7 +155,7 @@ export default function OwnerKnowledgePage() {
     >
       <div className="space-y-6">
         {error && (
-          <ErrorBanner message={error} onRetry={() => void loadDocs(hotelId)} />
+          <ErrorBanner message={error} />
         )}
 
         <Card className="p-5">
@@ -216,9 +212,11 @@ export default function OwnerKnowledgePage() {
             <h2 className="text-base font-semibold text-ink">
               Indexed Property Documents
             </h2>
-            <Badge variant="neutral">{docs.length} active</Badge>
+            {currentIndex && !currentIndex.error && <Badge variant="neutral">{docs.length} active</Badge>}
           </div>
-          {loading ? (
+          {currentIndex?.error ? (
+            <div className="mt-4"><ErrorBanner message={currentIndex.error} onRetry={() => void loadDocs(hotelId)} /></div>
+          ) : !currentIndex ? (
             <div className="mt-4 space-y-2.5">
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />

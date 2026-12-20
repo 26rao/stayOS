@@ -377,6 +377,10 @@ test("front-desk timeline shows half-open stays and opens guest access after che
   await access.getByRole("link", { name: "Download room QR" }).click();
   expect((await download).suggestedFilename()).toBe("room-201-qr.svg");
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await expect(access.getByText(/Booking reference/)).toContainText("PW-DESK-TODAY");
+  await access.getByRole("button", { name: "Copy access code" }).click();
+  await expect(access.getByRole("status")).toHaveText("One-time access code copied.");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("synthetic-code-1");
   await access.getByRole("button", { name: "Copy guest portal link" }).click();
   await expect(access.getByRole("status")).toHaveText("Guest portal link copied.");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(portal);
