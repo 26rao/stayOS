@@ -7,7 +7,7 @@ from typing import Any, Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.orm import Session
 
-from app.agents.llm_adapter import PlannedToolCall, get_agent_planner
+from app.agents.llm_adapter import PlannedToolCall, PlannerOutput, get_agent_planner
 from app.agents.tools import (
     AgentActorContext,
     ToolOutcome,
@@ -141,11 +141,12 @@ def run_concierge_graph(
     pending_confirm_tool: str | None,
     menu_item_names: list[str],
     settings: Settings,
+    initial_plan: PlannerOutput | None = None,
 ) -> ConciergeState:
     planner = get_agent_planner(settings)
 
     def supervisor_node(state: ConciergeState) -> dict[str, Any]:
-        plan_out = planner.plan(
+        plan_out = initial_plan or planner.plan(
             actor_scope=state["actor_scope"],
             user_message=state["user_message"],
             confirm_action_id=state["confirm_action_id"],

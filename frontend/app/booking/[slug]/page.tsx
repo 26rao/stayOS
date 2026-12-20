@@ -31,6 +31,7 @@ interface AvailableRoom {
   nightly_rate_paise: number;
   nights: number;
   estimated_total_paise: number;
+  amenities?: string[];
 }
 
 interface AvailabilityResponse {
@@ -82,12 +83,14 @@ interface BookingAssistantResponse {
   status: string;
   reply: string;
   pending_actions: BookingAssistantPending[];
+  source_url?: string | null;
 }
 
 interface AssistantChatTurn {
   role: "user" | "assistant";
   text: string;
   pendingActions?: BookingAssistantPending[];
+  sourceUrl?: string;
 }
 
 const DEMO_SLUG = "banyan-courtyard-demo";
@@ -114,6 +117,33 @@ function formatMoney(paise: number, currency: string) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency, minimumFractionDigits: 0 }).format(paise / 100);
 }
 
+function groupRoomOffers(rooms: AvailableRoom[]) {
+  const offers = new Map<string, AvailableRoom[]>();
+  for (const room of rooms) {
+    const key = JSON.stringify([room.room_type_id, room.capacity, room.nightly_rate_paise,
+      room.estimated_total_paise, [...(room.amenities ?? [])].sort()]);
+    const offer = offers.get(key);
+    if (offer) offer.push(room);
+    else offers.set(key, [room]);
+  }
+  return [...offers.values()].map((offer) => offer.sort((a, b) =>
+    a.room_number.localeCompare(b.room_number, "en", { numeric: true }) || a.room_id.localeCompare(b.room_id)))
+    .sort(([a], [b]) => a.nightly_rate_paise - b.nightly_rate_paise || a.room_type_name.localeCompare(b.room_type_name));
+}
+
+function quoteRoomQuantity(offer: AvailableRoom[], quantity: number, stay: AvailabilityResponse): BookingOption {
+  const base = Math.floor(stay.guests / quantity);
+  const rooms = offer.slice(0, quantity).map((room, index) => ({
+    ...room,
+    guests: base + Number(index < stay.guests % quantity),
+    arrival_date: stay.arrival_date,
+    departure_date: stay.departure_date,
+    total_paise: room.estimated_total_paise,
+  }));
+  return { kind: "group", priority: "room_fit", arrival_date: stay.arrival_date, departure_date: stay.departure_date,
+    rooms, total_paise: rooms.reduce((total, room) => total + room.total_paise, 0) };
+}
+
 export default function PublicBookingPage() {
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? "";
@@ -128,6 +158,7 @@ export default function PublicBookingPage() {
     null,
   );
   const [selectedRoomId, setSelectedRoomId] = useState("");
+  const [roomQuantity, setRoomQuantity] = useState(1);
   const [options, setOptions] = useState<BookingOption[]>([]);
   const [selectedOption, setSelectedOption] = useState<BookingOption | null>(null);
   const [optionsError, setOptionsError] = useState(false);
@@ -152,10 +183,16 @@ export default function PublicBookingPage() {
   const [chatTurns, setChatTurns] = useState<AssistantChatTurn[]>([]);
   const activeSearch = useRef<AbortController | null>(null);
   const bookingInFlight = useRef(false);
+  const assistantInFlight = useRef(false);
   const bookingKeys = useRef(new Map<string, string>());
   const confirmationHeading = useRef<HTMLHeadingElement>(null);
   const criteria = `${slug}:${arrival}:${departure}:${guests}`;
   const quoteCurrent = checkedCriteria === criteria;
+  const roomOffers = availability ? groupRoomOffers(availability.available_rooms) : [];
+  const selectedOffer = roomOffers.find(([room]) => room.room_id === selectedRoomId);
+  const selectedRoom = selectedOption ? null : selectedOffer?.[0];
+  const checkoutOption = selectedOption ?? (roomQuantity > 1 && selectedOffer && availability
+    ? quoteRoomQuantity(selectedOffer, roomQuantity, availability) : null);
 
   const runSearch = useCallback(
     async (aDate: string, dDate: string, guestCount: number) => {
@@ -169,6 +206,7 @@ export default function PublicBookingPage() {
       setOptions([]);
       setOptionsError(false);
       setSelectedOption(null);
+      setRoomQuantity(1);
       setCheckedCriteria("");
       setSearching(true);
       try {
@@ -185,14 +223,15 @@ export default function PublicBookingPage() {
         setHotelName(res.hotel_name);
         setAvailability(res);
         setCheckedCriteria(`${slug}:${aDate}:${dDate}:${guestCount}`);
-        setSelectedRoomId(res.available_rooms[0]?.room_id ?? "");
-        if (res.available_rooms.length === 0) {
+        setSelectedRoomId(groupRoomOffers(res.available_rooms)[0]?.[0].room_id ?? "");
+        if (res.available_rooms.length === 0 || guestCount > 1) {
           try {
             const recovery = await apiFetch<{ options: BookingOption[] }>(
               `/api/v1/public/${encodeURIComponent(slug)}/booking-options?${qs.toString()}`,
               { signal: controller.signal },
             );
-            if (!controller.signal.aborted) setOptions(recovery.options);
+            if (!controller.signal.aborted) setOptions(res.available_rooms.length === 0
+              ? recovery.options : recovery.options.filter((option) => option.kind === "group" || option.kind === "extra_bed"));
           } catch {
             if (!controller.signal.aborted) setOptionsError(true);
           }
@@ -236,18 +275,30 @@ export default function PublicBookingPage() {
     await runSearch(arrival, departure, guests);
   }
 
+  function selectRecovery(option: BookingOption) {
+    if (option.kind === "flexible") {
+      setArrival(option.arrival_date);
+      setDeparture(option.departure_date);
+      void runSearch(option.arrival_date, option.departure_date, guests);
+      return;
+    }
+    setSelectedOption(option);
+    setRoomQuantity(1);
+    setBookingError(null);
+  }
+
   async function handleReserve(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (bookingInFlight.current || !quoteCurrent || !availability || (!selectedRoomId && !selectedOption)) return;
+    if (bookingInFlight.current || !quoteCurrent || !availability || (!selectedRoom && !checkoutOption)) return;
     const guest = guestName.trim();
     if (!guest) {
       setBookingError("Enter your full name to confirm the reservation.");
       return;
     }
     const body = JSON.stringify({
-      ...(selectedOption ? {
-        rooms: selectedOption.rooms.map(({ room_id, arrival_date, departure_date, guests, extra_beds }) => ({ room_id, arrival_date, departure_date, guests, extra_beds: extra_beds ?? 0 })),
-        expected_total_paise: selectedOption.total_paise,
+      ...(checkoutOption ? {
+        rooms: checkoutOption.rooms.map(({ room_id, arrival_date, departure_date, guests, extra_beds }) => ({ room_id, arrival_date, departure_date, guests, extra_beds: extra_beds ?? 0 })),
+        expected_total_paise: checkoutOption.total_paise,
       } : { room_id: selectedRoomId }),
       arrival_date: availability.arrival_date,
       departure_date: availability.departure_date,
@@ -266,7 +317,7 @@ export default function PublicBookingPage() {
     setBooking(true);
     try {
       const res = await apiFetch<BookingConfirmation | GroupConfirmation>(
-        `/api/v1/public/${encodeURIComponent(slug)}/${selectedOption ? "booking-groups" : "reservations"}`,
+        `/api/v1/public/${encodeURIComponent(slug)}/${checkoutOption ? "booking-groups" : "reservations"}`,
         {
           method: "POST",
           headers: { "Idempotency-Key": idempotencyKey },
@@ -289,7 +340,11 @@ export default function PublicBookingPage() {
   }
 
   async function sendAssistantMessage(text: string, confirmActionId?: string) {
-    if (!text.trim() || !slug) return;
+    if (!text.trim() || !slug || assistantInFlight.current) return;
+    assistantInFlight.current = true;
+    const started = performance.now();
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 25_000);
     setChatError(null);
     setChatBusy(true);
     if (!confirmActionId) {
@@ -301,9 +356,11 @@ export default function PublicBookingPage() {
         `/api/v1/public/${encodeURIComponent(slug)}/assistant/messages`,
         {
           method: "POST",
+          signal: controller.signal,
           body: JSON.stringify({
             message: text.trim(),
             conversation_id: chatConvId,
+            prior_user_turns: chatTurns.filter((turn) => turn.role === "user").slice(-4).map((turn) => turn.text.slice(0, 1000)),
             ...(confirmActionId ? { confirm_action_id: confirmActionId } : {}),
           }),
         },
@@ -315,18 +372,24 @@ export default function PublicBookingPage() {
           role: "assistant",
           text: res.reply,
           pendingActions: res.pending_actions,
+          sourceUrl: res.source_url === "/guest/access" ? res.source_url : undefined,
         },
       ]);
     } catch (err) {
-      setChatError(err instanceof Error ? err.message : "Assistant request failed");
+      setChatError(controller.signal.aborted ? (confirmActionId
+        ? "Confirmation is taking longer than expected. Use the same confirmation button to check this request."
+        : "The assistant took too long to answer. Try your question again, or use Search rooms for live availability.")
+        : err instanceof Error ? err.message : "Assistant request failed");
+      if (!confirmActionId) setChatMsg(text.trim());
     } finally {
+      window.clearTimeout(timeout);
+      assistantInFlight.current = false;
       setChatBusy(false);
+      performance.clearMeasures("stayos-booking-assistant");
+      performance.measure("stayos-booking-assistant", { start: started, end: performance.now() });
     }
   }
 
-  const selectedRoom =
-    availability?.available_rooms.find((r) => r.room_id === selectedRoomId) ??
-    null;
   const currency = availability?.currency ?? "INR";
 
   return (
@@ -365,7 +428,6 @@ export default function PublicBookingPage() {
             </div>
             {isDemo && <figure className="relative min-h-48 overflow-hidden bg-forest-soft sm:min-h-56">
               <Image src="/demo/banyan-courtyard.webp" alt="Illustration of the fictional property's courtyard" fill preload sizes="(min-width: 768px) 52vw, 100vw" className="object-cover" />
-              <figcaption className="absolute bottom-3 right-3 rounded-control bg-forest px-2 py-1 text-xs text-white">Demo illustration</figcaption>
             </figure>}
           </div>
 
@@ -542,29 +604,20 @@ export default function PublicBookingPage() {
               {availability.available_rooms.length === 0 ? (
                 <>
                   <p className="text-sm text-ink-muted">No single room fits {availability.guests} {availability.guests === 1 ? "guest" : "guests"} for the entire requested stay.</p>
-                  {options.length > 0 ? <BookingOptions options={options} selected={selectedOption} disabled={booking || !quoteCurrent}
-                    money={(paise) => formatMoney(paise, currency)} showImages={isDemo} imageForRoom={(name) => demoRooms[name.toLowerCase()]?.image}
-                    selectOption={(option) => {
-                      if (option.kind === "flexible") {
-                        setArrival(option.arrival_date);
-                        setDeparture(option.departure_date);
-                        void runSearch(option.arrival_date, option.departure_date, guests);
-                      } else {
-                        setSelectedOption(option);
-                        setBookingError(null);
-                      }
-                    }} /> : optionsError ? (
+                  {!options.length && (optionsError ? (
                     <ErrorBanner message="We couldn't check booking alternatives. Try again." onRetry={() => void runSearch(arrival, departure, guests)} />
-                  ) : <EmptyState icon={<IconBed className="h-5 w-5" />} title="No bookable alternatives found" description="Try another date range for the same number of guests." />}
+                  ) : <EmptyState icon={<IconBed className="h-5 w-5" />} title="No bookable alternatives found" description="Try another date range for the same number of guests." />)}
                 </>
               ) : (
                 <fieldset className="min-w-0 space-y-3" disabled={booking}>
-                  <legend className="sr-only">Choose an available room</legend>
-                  {availability.available_rooms.map((room) => {
-                    const selected = selectedRoomId === room.room_id;
+                  <legend className="sr-only">Choose a room category</legend>
+                  {roomOffers.map((offer) => {
+                    const [room] = offer;
+                    const selected = !selectedOption && selectedRoomId === room.room_id;
+                    const maxQuantity = Math.min(offer.length, availability.guests);
                     const presentation = isDemo ? demoRooms[room.room_type_name.toLowerCase()] : undefined;
                     return (
-                      <label
+                      <div
                         key={room.room_id}
                         className={`flex cursor-pointer flex-col overflow-hidden rounded-panel border sm:flex-row ${
                           selected
@@ -574,16 +627,20 @@ export default function PublicBookingPage() {
                       >
                         {presentation && <span className="relative block aspect-[2/1] shrink-0 bg-forest-soft sm:aspect-auto sm:w-40">
                           <Image src={presentation.image} alt={`${room.room_type_name} demo illustration`} fill sizes="(min-width: 640px) 160px, 100vw" className="object-cover" />
-                          <span className="absolute bottom-2 left-2 rounded-control bg-forest px-2 py-1 text-[10px] text-white">Demo image</span>
                         </span>}
                         <div className="flex min-w-0 grow flex-wrap items-start justify-between gap-4 p-4">
-                          <div className="flex items-start gap-3">
+                          <label className="flex cursor-pointer items-start gap-3">
                             <input
                               type="radio"
                               name="room_id"
                               value={room.room_id}
                               checked={selected}
-                              onChange={() => setSelectedRoomId(room.room_id)}
+                              onChange={() => {
+                                setSelectedRoomId(room.room_id);
+                                setSelectedOption(null);
+                                setRoomQuantity(1);
+                                setBookingError(null);
+                              }}
                               className="mt-1 accent-forest"
                             />
                             <div>
@@ -592,16 +649,16 @@ export default function PublicBookingPage() {
                                   {room.room_type_name}
                                 </span>
                                 <Badge variant={selected ? "forest" : "neutral"}>
-                                  Room {room.room_number}
+                                  {offer.length} {offer.length === 1 ? "room" : "rooms"} available
                                 </Badge>
                               </div>
-                              <p className="mt-2 text-xs text-ink-muted">Up to {room.capacity} guests</p>
+                              <p className="mt-2 text-xs text-ink-muted">Up to {room.capacity} guests per room</p>
                               {presentation && <>
                                 <p className="mt-1 text-sm text-ink">{presentation.description}</p>
-                                <p className="mt-1 text-xs text-ink-muted">{presentation.amenities}</p>
                               </>}
+                              <p className="mt-1 text-xs text-ink-muted">{room.amenities?.join(" · ") || presentation?.amenities}</p>
                             </div>
-                          </div>
+                          </label>
                           <div className="text-right">
                             <p className="text-lg font-semibold text-ink">
                               {formatMoney(room.nightly_rate_paise, currency)}
@@ -609,12 +666,30 @@ export default function PublicBookingPage() {
                             <p className="text-xs text-ink-muted">
                               per night
                             </p>
+                            {selected && maxQuantity > 1 && (
+                              <label className="mt-2 flex items-center justify-end gap-2 text-xs text-ink-muted">
+                                Rooms
+                                <select aria-label="Rooms" className="rounded-control border border-border-warm bg-surface p-1 text-ink"
+                                  value={roomQuantity} disabled={!quoteCurrent}
+                                  onChange={(event) => { setRoomQuantity(Number(event.target.value)); setBookingError(null); }}>
+                                  {Array.from({ length: maxQuantity }, (_, i) => <option key={i + 1}>{i + 1}</option>)}
+                                </select>
+                              </label>
+                            )}
                           </div>
                         </div>
-                      </label>
+                      </div>
                     );
                   })}
                 </fieldset>
+              )}
+              {options.length > 0 && (
+                <section className="space-y-3" aria-label="Other ways to stay">
+                  {roomOffers.length > 0 && <h3 className="font-semibold text-ink">Other ways to stay</h3>}
+                  <BookingOptions options={options} selected={selectedOption} disabled={booking || !quoteCurrent}
+                    money={(paise) => formatMoney(paise, currency)} showImages={isDemo}
+                    imageForRoom={(name) => demoRooms[name.toLowerCase()]?.image} selectOption={selectRecovery} />
+                </section>
               )}
             </div>
 
@@ -625,12 +700,11 @@ export default function PublicBookingPage() {
                   <h2 className="font-editorial text-2xl text-ink">
                     Booking Summary
                   </h2>
-                  {selectedRoom && (
+                  {selectedRoom && !checkoutOption && (
                     <div className="mt-3 rounded-xl border border-border-warm bg-ivory/70 p-4 text-sm">
                       <div className="flex flex-wrap justify-between gap-2 font-semibold text-ink">
                         <span>
-                          Room {selectedRoom.room_number} ·{" "}
-                          {selectedRoom.room_type_name}
+                          {selectedRoom.room_type_name} · proposed room {selectedRoom.room_number}
                         </span>
                         <span>
                           {formatMoney(selectedRoom.estimated_total_paise, currency)}
@@ -643,10 +717,21 @@ export default function PublicBookingPage() {
                       </p>
                     </div>
                   )}
-                  {selectedOption && <div className="mt-3 rounded-panel border border-border-warm bg-ivory p-4 text-sm">
-                    <p className="font-semibold">{selectedOption.kind === "split" ? "Two room segments · one transfer" : `${selectedOption.rooms.length} ${selectedOption.rooms.length === 1 ? "room" : "rooms"}`} · {availability.guests} guests</p>
-                    <p className="mt-1 text-ink-muted">{selectedOption.arrival_date} to {selectedOption.departure_date}</p>
-                    <p className="mt-1 font-semibold">{formatMoney(selectedOption.total_paise, currency)} total</p>
+                  {checkoutOption && <div className="mt-3 rounded-panel border border-border-warm bg-ivory p-4 text-sm">
+                    <p className="font-semibold">{checkoutOption.kind === "split" ? "Two room segments · one transfer" : `${checkoutOption.rooms.length} ${checkoutOption.rooms.length === 1 ? "room" : "rooms"}`} · {availability.guests} guests</p>
+                    <p className="mt-1 text-ink-muted">{checkoutOption.arrival_date} to {checkoutOption.departure_date}</p>
+                    <p className="mt-2 text-xs font-medium text-ink-muted">Proposed allocation. Room assignments are confirmed when you book.</p>
+                    <ul className="mt-2 space-y-1 text-xs">
+                      {checkoutOption.rooms.map((room) => <li key={`${room.room_id}:${room.arrival_date}`}>
+                        {room.room_type_name} · Room {room.room_number} · {room.guests} {room.guests === 1 ? "guest" : "guests"}
+                        {(room.extra_beds ?? 0) > 0 && ` · ${room.extra_beds} extra bed`}
+                        {checkoutOption.kind === "split" && ` · ${room.arrival_date} to ${room.departure_date}`}
+                      </li>)}
+                    </ul>
+                    {checkoutOption.kind !== "split" && <p className="mt-2 text-xs text-ink-muted">
+                      {formatMoney(checkoutOption.rooms.reduce((sum, room) => sum + room.nightly_rate_paise, 0), currency)} combined per night
+                    </p>}
+                    <p className="mt-1 font-semibold">{formatMoney(checkoutOption.total_paise, currency)} total</p>
                   </div>}
 
                   <form onSubmit={handleReserve} className="mt-5 space-y-3.5">
@@ -710,7 +795,7 @@ export default function PublicBookingPage() {
                       disabled={booking || (!selectedRoomId && !selectedOption) || !quoteCurrent}
                       className="mt-2 w-full"
                     >
-                      {booking ? "Confirming reservation..." : selectedOption ? "Confirm booking option" : "Confirm reservation"}
+                      {booking ? "Confirming reservation..." : checkoutOption ? "Confirm booking option" : "Confirm reservation"}
                     </Button>
                   </form>
                 </Card>
@@ -736,6 +821,7 @@ export default function PublicBookingPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               {[
+                "How do I find my QR?",
                 "What are check-in and breakfast timings?",
                 `Check availability from ${arrival} to ${departure} for ${guests} guests`,
               ].map((prompt) => (
@@ -770,6 +856,7 @@ export default function PublicBookingPage() {
                     }`}
                   >
                     <p className="whitespace-pre-line">{turn.text}</p>
+                    {turn.sourceUrl && <Link href={turn.sourceUrl} className="mt-2 inline-block text-xs font-medium text-forest underline">Guest access guide</Link>}
                     {turn.pendingActions && turn.pendingActions.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-2 border-t border-border-warm pt-2.5">
                         {turn.pendingActions.map((act) => (
@@ -796,6 +883,7 @@ export default function PublicBookingPage() {
               ))}
             </div>
           )}
+          {chatBusy && <p role="status" className="mt-3 text-sm text-ink-muted">Checking your question…</p>}
 
           <form
             onSubmit={(e) => {

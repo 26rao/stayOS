@@ -134,7 +134,7 @@ def test_no_silent_fake_fallback_when_live_llm_fails(monkeypatch) -> None:
         llm_min_request_interval_seconds=0.0,
     )
     monkeypatch.setattr(
-        "app.core.llm_client.httpx.post",
+        "app.core.llm_client._CHAT_HTTP_CLIENT.post",
         lambda *_a, **_kw: httpx.Response(503, text="upstream down"),
     )
 

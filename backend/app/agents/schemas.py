@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -171,6 +171,7 @@ class AssistantMessageRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
     confirm_action_id: str | None = Field(default=None, max_length=128)
     idempotency_key: str | None = Field(default=None, max_length=128)
+    prior_user_turns: list[Annotated[str, Field(max_length=1000)]] = Field(default_factory=list, max_length=4)
 
 
 class PendingActionOut(BaseModel):
@@ -201,6 +202,8 @@ class AssistantMessageResponse(BaseModel):
     model: str
     latency_ms: int
     tool_calls_used: int
+    timings: dict[str, float] = Field(default_factory=dict)
+    source_url: str | None = None
 
 
 class AgentActionTraceOut(BaseModel):

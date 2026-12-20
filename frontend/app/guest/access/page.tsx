@@ -26,6 +26,7 @@ function GuestAccessForm() {
   const [canContinue, setCanContinue] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failureId, setFailureId] = useState<string>();
   const submitting = useRef(false);
 
   useEffect(() => {
@@ -55,6 +56,7 @@ function GuestAccessForm() {
     if (submitting.current || !credential.trim()) return;
     submitting.current = true;
     setError(null);
+    setFailureId(undefined);
     setCanContinue(false);
     setLoading(true);
     let exchangeAccepted = false;
@@ -77,6 +79,7 @@ function GuestAccessForm() {
       setCredential("");
       router.replace("/guest");
     } catch (err) {
+      if (err instanceof ApiError) setFailureId(err.requestId);
       const existing = await hasSessionForRoom().catch(() => false);
       setCanContinue(existing);
       if (existing) {
@@ -155,6 +158,7 @@ function GuestAccessForm() {
             </div>
 
             {error && <ErrorBanner message={error} />}
+            {error && failureId && <p className="break-all text-xs text-ink-muted">Support reference: {failureId}</p>}
 
             {canContinue ? (
               <Button type="button" className="h-11 w-full" onClick={() => router.replace("/guest")}>

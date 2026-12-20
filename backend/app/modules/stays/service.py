@@ -236,6 +236,12 @@ def issue_guest_session_credential(
     )
 
 
+class GuestCredentialRejected(AppError):
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(401, "unauthenticated", message)
+        self.reason = reason
+
+
 def exchange_guest_credential(
     session: Session,
     *,
@@ -245,7 +251,7 @@ def exchange_guest_credential(
 ) -> tuple[GuestSessionExchangeOut, str]:
     raw_cred = credential.strip()
     if not raw_cred:
-        raise AppError(401, "unauthenticated", "Guest credential is required")
+        raise GuestCredentialRejected("empty", "Guest credential is required")
 
     row = session.execute(
         select(GuestSession, Stay, Reservation, Room, Hotel)
@@ -269,21 +275,22 @@ def exchange_guest_credential(
     ).first()
 
     if row is None:
-        raise AppError(401, "unauthenticated", "Invalid or already used guest credential")
+        raise GuestCredentialRejected("no_unused_match", "Invalid or already used guest credential")
 
     guest_session, stay, reservation, room, hotel = row
     now_utc = datetime.now(timezone.utc)
-    if (
-        guest_session.revoked_at is not None
-        or guest_session.expires_at <= now_utc
-        or stay.checked_out_at is not None
-    ):
-        raise AppError(401, "unauthenticated", "Guest credential has expired or been revoked")
+    reason = (
+        "checked_out" if stay.checked_out_at is not None
+        else "revoked" if guest_session.revoked_at is not None
+        else "expired" if guest_session.expires_at <= now_utc else None
+    )
+    if reason:
+        raise GuestCredentialRejected(reason, "Guest credential has expired or been revoked")
 
     if hotel_slug and hotel.slug != hotel_slug.strip():
-        raise AppError(401, "unauthenticated", "Credential does not match this hotel")
+        raise GuestCredentialRejected("hotel_mismatch", "Credential does not match this hotel")
     if room_number and room.number != room_number.strip():
-        raise AppError(401, "unauthenticated", "Credential does not match this room")
+        raise GuestCredentialRejected("room_mismatch", "Credential does not match this room")
 
     session_token = secrets.token_urlsafe(32)
     guest_session.token_hash = hash_guest_token(session_token)

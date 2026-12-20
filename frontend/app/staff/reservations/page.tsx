@@ -87,6 +87,7 @@ export default function StaffReservationsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [guestAccess, setGuestAccess] = useState<GuestAccess | null>(null);
   const accessRequest = useRef(0);
+  const issuingAccess = useRef(new Set<string>());
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
   const [inspection, setInspection] = useState<{ hotelId: string; reservation: Reservation } | null>(null);
   const inspectionHeading = useRef<HTMLHeadingElement>(null);
@@ -206,22 +207,28 @@ export default function StaffReservationsPage() {
   }
 
   async function loadGuestAccess(access: GuestAccess, options: { qr?: boolean; issue?: boolean }) {
+    if (options.issue && issuingAccess.current.has(access.stayId)) return;
+    if (options.issue) issuingAccess.current.add(access.stayId);
     const version = ++accessRequest.current;
-    setGuestAccess({ ...access, busy: true, error: undefined });
+    const priorCredential = options.issue ? undefined : access.credential;
+    setGuestAccess({ ...access, credential: priorCredential, busy: true, error: undefined });
     const base = "/api/v1/hotels/" + access.hotelId;
     const [qr, credential] = await Promise.allSettled([
       options.qr ? apiFetch<RoomQr>(base + "/rooms/" + access.roomId + "/qr") : access.qr,
       options.issue ? apiFetch<IssuedCredential>(base + "/stays/" + access.stayId + "/guest-session", {
         method: "POST", body: JSON.stringify({ ttl_minutes: 60 }),
-      }) : access.credential,
+      }) : priorCredential,
     ]);
+    if (options.issue) issuingAccess.current.delete(access.stayId);
     if (version !== accessRequest.current) return;
     setGuestAccess({
       ...access, busy: false,
       qr: qr.status === "fulfilled" ? qr.value : access.qr,
-      credential: credential.status === "fulfilled" ? credential.value : access.credential,
+      credential: credential.status === "fulfilled" ? credential.value : undefined,
       error: [qr, credential].flatMap((result) => result.status === "rejected"
-        ? [result.reason instanceof Error ? result.reason.message : "Could not prepare guest access."] : []).join(" "),
+        ? [result.reason instanceof Error ? result.reason.message : "Could not prepare guest access."] : [])
+        .concat(options.issue && credential.status === "rejected" ? ["Issue a fresh code before handing one to the guest."] : [])
+        .join(" "),
     });
   }
 

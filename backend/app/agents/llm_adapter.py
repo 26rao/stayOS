@@ -512,8 +512,11 @@ class OpenAICompatiblePlanner:
                 "prepare_reservation(room_number, arrival_date, departure_date, guests, guest_name, guest_email). "
                 "Use search_booking_options for room combinations, extra beds, flexible dates and split stays. "
                 "The optional kind is group, extra_bed, flexible, or split. Use prepare_booking_option only when the guest has selected an option number. "
-                "Use the original search dates and the same kind filter. The booking service will price the current option. Never generate a price or confirm a booking yourself. "
+                "Use the dates, kind filter, and displayed option number from the last quote. Do not renumber its options. The booking service revalidates the quote. Never generate a price or confirm a booking yourself. "
                 "Use ISO YYYY-MM-DD dates for arrival_date and departure_date. "
+                "If the input is JSON with previous_user_turns and latest_user_turn, act only on latest_user_turn. "
+                "Carry forward dates, party count, room preferences, and lead guest details from earlier user turns only when not changed. "
+                "A new accommodation preference with known dates and guest count should search for matching options. "
                 "Ask clarifying_questions for missing dates, guest count, or any selection and lead guest name needed to prepare a booking."
             )
 

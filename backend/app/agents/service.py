@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 import uuid
 
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.agents.graph import run_concierge_graph
 from app.agents.models import AgentAction, AgentRun
+from app.agents.public_routing import public_booking_route
 from app.agents.schemas import (
     AgentActionTraceOut,
     AgentRunListResponse,
@@ -20,6 +22,7 @@ from app.agents.schemas import (
 from app.agents.tools import AgentActorContext, redact_pii
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.request_timing import collect_timings
 from app.modules.hotels.models import Hotel
 from app.modules.orders.models import MenuItem
 
@@ -56,11 +59,26 @@ def _run_assistant(
             ).all()
         )
 
-    final_state = run_concierge_graph(
+    faq_reply, initial_plan = (None, None)
+    if actor.scope == "public_booking" and not payload.confirm_action_id:
+        faq_reply, initial_plan = public_booking_route(payload.message)
+
+    user_message = payload.message
+    if actor.scope == "public_booking" and payload.prior_user_turns and not payload.confirm_action_id and initial_plan is None:
+        user_message = json.dumps({
+            "previous_user_turns": [turn[:1000] for turn in payload.prior_user_turns],
+            "latest_user_turn": payload.message,
+        }, ensure_ascii=False)
+
+    final_state = {
+        "assistant_reply": faq_reply, "model_name": "deterministic-faq", "status": "completed",
+        "prompt_tokens": 0, "completion_tokens": 0, "trace": [{"node": "public_faq", "topic": "room_qr"}],
+        "outcomes": [], "clarifying_questions": [], "pending_actions": [], "tool_results": [], "tool_calls_used": 0,
+    } if faq_reply else run_concierge_graph(
         session=session,
         actor=actor,
         conversation_id=conv_id,
-        user_message=payload.message,
+        user_message=user_message,
         confirm_action_id=payload.confirm_action_id.strip()
         if payload.confirm_action_id
         else None,
@@ -70,6 +88,7 @@ def _run_assistant(
         pending_confirm_tool=pending_confirm_tool,
         menu_item_names=menu_names,
         settings=settings,
+        initial_plan=initial_plan,
     )
 
     latency_ms = max(0, int((time.monotonic() - start_ms) * 1000))
@@ -129,6 +148,7 @@ def _run_assistant(
         model=final_state["model_name"],
         latency_ms=latency_ms,
         tool_calls_used=final_state["tool_calls_used"],
+        source_url="/guest/access" if faq_reply else None,
     )
 
 
@@ -159,18 +179,17 @@ def handle_public_booking_assistant_message(
     payload: AssistantMessageRequest,
     settings: Settings,
 ) -> AssistantMessageResponse:
-    hotel = session.scalar(
-        select(Hotel).where(Hotel.slug == slug, Hotel.active.is_(True))
-    )
-    if hotel is None:
-        raise AppError(404, "not_found", "Hotel not found")
-    actor = AgentActorContext(
-        scope="public_booking",
-        hotel_id=hotel.id,
-        hotel_slug=hotel.slug,
-        stay_id=None,
-    )
-    return _run_assistant(session, actor=actor, payload=payload, settings=settings)
+    started = time.perf_counter()
+    with collect_timings() as timings:
+        hotel = session.scalar(select(Hotel).where(Hotel.slug == slug, Hotel.active.is_(True)))
+        if hotel is None:
+            raise AppError(404, "not_found", "Hotel not found")
+        actor = AgentActorContext(scope="public_booking", hotel_id=hotel.id, hotel_slug=hotel.slug, stay_id=None)
+        result = _run_assistant(session, actor=actor, payload=payload, settings=settings)
+    timings["total_ms"] = (time.perf_counter() - started) * 1000
+    timings["tool_calls"] = result.tool_calls_used
+    timings.setdefault("llm_calls", 0)
+    return result.model_copy(update={"timings": {key: round(value, 2) for key, value in timings.items()}})
 
 
 def list_hotel_agent_runs(

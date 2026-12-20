@@ -75,7 +75,13 @@ async function forwardGuestRequest(
     if (value) responseHeaders.set(name, value);
   }
   if (upstream.ok && (route === "session/exchange" || route === "session")) {
-    for (const cookie of upstream.headers.getSetCookie()) {
+    const upstreamCookies = upstream.headers.getSetCookie();
+    if (route === "session/exchange" && !cookieNames.every((name) => upstreamCookies.some((cookie) => cookie.startsWith(name + "=")))) {
+      await upstream.body?.cancel();
+      return Response.json({ code: "guest_session_not_established", message: unavailable,
+        request_id: upstream.headers.get("x-request-id") ?? undefined }, { status: 502, headers: responseHeaders });
+    }
+    for (const cookie of upstreamCookies) {
       if (!cookieNames.some((name) => cookie.startsWith(name + "="))) continue;
       let firstParty = cookie.replace(/;\s*(?:Domain|SameSite)=[^;]+/gi, "");
       if (protocol === "https:" && !/;\s*Secure(?:;|$)/i.test(firstParty)) firstParty += "; Secure";

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.request_timing import time_phase
 from app.modules.analytics.service import record_audit_log
 from app.rag.chunker import chunk_pages
 from app.rag.models import DocumentChunk, KnowledgeDocument
@@ -416,20 +417,20 @@ def query_hotel_knowledge(
             embedding_model_version=provider.model_version,
         )
 
-    query_vec = (
-        provider.embed([clean_query])[0]
-        if retrieval_mode in ("hybrid_rrf", "vector_only")
-        else None
-    )
-    retrieved = retrieve_knowledge_chunks(
-        session,
-        hotel_id=hotel_id,
-        query=clean_query,
-        query_vector=query_vec,
-        top_k=top_k,
-        retrieval_mode=retrieval_mode,
-        embedding_model_version=provider.model_version,
-    )
+    query_vec = None
+    if retrieval_mode in ("hybrid_rrf", "vector_only"):
+        with time_phase("embedding_ms"):
+            query_vec = provider.embed([clean_query])[0]
+    with time_phase("retrieval_ms"):
+        retrieved = retrieve_knowledge_chunks(
+            session,
+            hotel_id=hotel_id,
+            query=clean_query,
+            query_vector=query_vec,
+            top_k=top_k,
+            retrieval_mode=retrieval_mode,
+            embedding_model_version=provider.model_version,
+        )
     answer_text, cited_ids, abstained = provider.generate_answer(
         question=clean_query, chunks=retrieved
     )

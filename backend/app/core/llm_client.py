@@ -12,6 +12,9 @@ import httpx
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.request_timing import record_timing, time_phase
+
+_CHAT_HTTP_CLIENT = httpx.Client(limits=httpx.Limits(max_connections=12, max_keepalive_connections=4))
 
 
 @dataclass
@@ -190,7 +193,7 @@ def call_openai_compatible_chat(
         settings.llm_max_completion_tokens,
     )
     timeout = timeout_seconds or settings.llm_request_timeout_seconds
-    post_fn = http_post or httpx.post
+    post_fn = http_post or _CHAT_HTTP_CLIENT.post
 
     payload: dict[str, Any] = {
         "model": target_model,
@@ -211,12 +214,14 @@ def call_openai_compatible_chat(
     for attempt in range(settings.llm_max_retries + 1):
         active_tracker.acquire_slot(settings)
         try:
-            resp = post_fn(
-                f"{base_url}/chat/completions",
-                headers=headers,
-                json=payload,
-                timeout=timeout,
-            )
+            record_timing("llm_calls", 1)
+            with time_phase("llm_http_ms"):
+                resp = post_fn(
+                    f"{base_url}/chat/completions",
+                    headers=headers,
+                    json=payload,
+                    timeout=timeout,
+                )
         except httpx.TimeoutException as exc:
             last_exc = AppError(504, "llm_timeout", "Live LLM request timed out")
             if attempt < settings.llm_max_retries:
@@ -289,6 +294,9 @@ def call_openai_compatible_chat(
 
         data = resp.json()
         usage = data.get("usage", {})
+        completion_time = usage.get("completion_time")
+        if isinstance(completion_time, (int, float)) and completion_time >= 0:
+            record_timing("llm_provider_completion_ms", completion_time * 1000)
         active_tracker.record_headers_and_usage({}, usage=usage)
         content = str(data["choices"][0]["message"].get("content") or "").strip()
         try:

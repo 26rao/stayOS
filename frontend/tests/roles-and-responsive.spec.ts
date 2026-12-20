@@ -328,9 +328,13 @@ test("front-desk timeline shows half-open stays and opens guest access after che
   await page.route("**/api/v1/hotels/*/rooms/room201/qr", (route) => route.fulfill({ json: {
     access_url: portal, svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 3"><path d="M0 0h1v1H0zM2 2h1v1H2z"/></svg>',
   } }));
-  await page.route("**/api/v1/hotels/*/stays/fixture-stay/guest-session", (route) => route.fulfill({ status: 201, json: {
-    credential: `synthetic-code-${++accessCodes}`, expires_at: "2026-12-16T13:00:00Z", access_url: portal,
-  } }));
+  await page.route("**/api/v1/hotels/*/stays/fixture-stay/guest-session", (route) => {
+    accessCodes += 1;
+    if (accessCodes === 3) return route.abort("failed");
+    return route.fulfill({ status: 201, json: {
+      credential: `synthetic-code-${accessCodes}`, expires_at: "2026-12-16T13:00:00Z", access_url: portal,
+    } });
+  });
   await page.route("**/api/v1/public/banyan-courtyard-demo/availability?**", async (route) => {
     expect(new URL(route.request().url()).searchParams.get("arrival")).toBe("2026-12-16");
     await route.fulfill({ json: { available_rooms: [{ room_id: "205" }, { room_id: "206" }] } });
@@ -387,6 +391,11 @@ test("front-desk timeline shows half-open stays and opens guest access after che
   await access.getByRole("button", { name: "Reissue access code" }).click();
   await expect(access.getByText("synthetic-code-2")).toBeVisible();
   await expect(access.getByText("synthetic-code-1")).toHaveCount(0);
+  await access.getByRole("button", { name: "Reissue access code" }).click();
+  await expect(access.getByText("synthetic-code-2")).toHaveCount(0);
+  await expect(access.getByText(/Issue a fresh code before handing one to the guest/)).toBeVisible();
+  await access.getByRole("button", { name: "Issue access code", exact: true }).click();
+  await expect(access.getByText("synthetic-code-4")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

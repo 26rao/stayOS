@@ -17,6 +17,7 @@ _SECRET_KV_RE = re.compile(
 )
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?\d[\d\s-]{7,}\d)(?!\d)")
+_REQUEST_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 def redact_sensitive_text(value: str) -> str:
@@ -41,9 +42,9 @@ class RedactingJsonFormatter(logging.Formatter):
         for attr in ("request_id", "method", "path", "status_code", "duration_ms"):
             val = getattr(record, attr, None)
             if val is not None:
-                payload[attr] = (
-                    redact_sensitive_text(val) if isinstance(val, str) else val
-                )
+                if isinstance(val, str) and not (attr == "request_id" and _REQUEST_UUID_RE.fullmatch(val)):
+                    val = redact_sensitive_text(val)
+                payload[attr] = val
         return json.dumps(payload, separators=(",", ":"))
 
 

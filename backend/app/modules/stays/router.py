@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import logging
 import secrets
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.errors import get_request_id
 from app.core.security import CSRF_COOKIE_NAME
 from app.db.session import get_db
 from app.modules.auth.dependencies import HotelContext, require_hotel_membership
@@ -29,6 +31,7 @@ from app.modules.stays.schemas import (
     StayOut,
 )
 from app.modules.stays.service import (
+    GuestCredentialRejected,
     check_in_reservation,
     exchange_guest_credential,
     generate_room_qr,
@@ -38,6 +41,7 @@ from app.modules.stays.service import (
 )
 
 router = APIRouter(tags=["stays"])
+logger = logging.getLogger("stayos.guest_access")
 
 
 @router.post(
@@ -66,6 +70,7 @@ def post_check_in(
 )
 def post_issue_guest_session(
     stay_id: uuid.UUID,
+    request: Request,
     payload: GuestCredentialIssueRequest | None = None,
     ctx: HotelContext = Depends(
         require_hotel_membership(("owner", "manager", "reception"))
@@ -74,13 +79,15 @@ def post_issue_guest_session(
 ) -> GuestCredentialIssueOut:
     settings = get_settings()
     ttl = payload.ttl_minutes if payload is not None else 60
-    return issue_guest_session_credential(
+    issued = issue_guest_session_credential(
         db,
         hotel_id=ctx.hotel_id,
         stay_id=stay_id,
         frontend_base_url=settings.frontend_base_url,
         ttl_minutes=ttl,
     )
+    logger.info("Guest access code issued", extra={"request_id": get_request_id(request)})
+    return issued
 
 
 @router.get(
@@ -128,15 +135,18 @@ def _utc_cookie_expires(expires_at: datetime) -> datetime:
 )
 def post_exchange_guest_session(
     payload: GuestSessionExchangeRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ) -> GuestSessionExchangeOut:
-    out, session_token = exchange_guest_credential(
-        db,
-        credential=payload.credential,
-        hotel_slug=payload.hotel_slug,
-        room_number=payload.room_number,
-    )
+    request_id = get_request_id(request)
+    try:
+        out, session_token = exchange_guest_credential(
+            db, credential=payload.credential, hotel_slug=payload.hotel_slug, room_number=payload.room_number,
+        )
+    except GuestCredentialRejected as exc:
+        logger.info("Guest access exchange rejected (%s)", exc.reason, extra={"request_id": request_id})
+        raise
     settings = get_settings()
     csrf_token = secrets.token_urlsafe(24)
     cookie_secure = settings.effective_cookie_secure
@@ -163,6 +173,7 @@ def post_exchange_guest_session(
     out.csrf_token = csrf_token
     # A cookie or response preparation failure must roll back code consumption.
     db.commit()
+    logger.info("Guest access exchange committed with session cookies", extra={"request_id": request_id})
     return out
 
 

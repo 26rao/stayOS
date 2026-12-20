@@ -53,11 +53,11 @@ export function BookingOptions({ options, selected, selectOption, showImages, im
         <ul className="mt-3 divide-y divide-border-warm">
           {option.rooms.map((room) => {
             const image = showImages ? imageForRoom(room.room_type_name) : undefined;
-            return <li key={room.room_id} className="flex items-center gap-3 py-2">
+            return <li key={`${room.room_id}:${room.arrival_date}`} className="flex items-center gap-3 py-2">
               {image && <Image src={image} alt={`${room.room_type_name} demo illustration`} width={64} height={48}
                 className="h-12 w-16 shrink-0 rounded-control object-cover" />}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-ink">{room.room_type_name} · Room {room.room_number}</p>
+                <p className="text-sm font-medium text-ink">{room.room_type_name}</p>
                 <p className="text-xs text-ink-muted">{room.guests} {room.guests === 1 ? "guest" : "guests"} · {money(room.nightly_rate_paise)}/night</p>
                 {(room.extra_beds ?? 0) > 0 && <p className="text-xs text-ink-muted">{room.extra_beds} extra bed included · {money((room.extra_beds ?? 0) * (room.extra_bed_nightly_rate_paise ?? 0))}/night</p>}
                 {split && <p className="text-xs text-ink-muted">{room.arrival_date} to {room.departure_date}</p>}
@@ -65,8 +65,8 @@ export function BookingOptions({ options, selected, selectOption, showImages, im
             </li>;
           })}
         </ul>
-        {showImages && <p className="text-xs text-ink-muted">Illustrative room images</p>}
         {split && <p className="mt-2 rounded-control bg-gold-soft p-2 text-xs text-gold-ink">This option includes one room change. Ask reception about check-in and luggage between rooms.</p>}
+        {!split && <p className="mt-2 text-xs text-ink-muted">{money(option.rooms.reduce((sum, room) => sum + room.nightly_rate_paise, 0))} combined per night</p>}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-warm pt-3">
           <p className="text-sm font-semibold text-ink">{money(option.total_paise)} total</p>
           <Button type="button" size="sm" variant={selected === option ? "primary" : "secondary"} disabled={disabled}

@@ -92,3 +92,38 @@ test("uses suggested dates only after the guest chooses them", async ({ page }) 
   await expect(page.getByText("No bookable alternatives found")).toBeVisible();
   expect(searches).toContain(nearbyFirst + ":" + nearbyEnd + ":4");
 });
+
+test("groups equivalent rooms and reviews a quantity as one atomic booking", async ({ page }) => {
+  const offers = ["206", "205", "207"].map((number) => {
+    const rate = number === "207" ? 800000 : 725000;
+    return { room_id: "suite-" + number, room_number: number, room_type_id: "suite", room_type_name: "Courtyard Suite",
+      capacity: 4, nightly_rate_paise: rate, estimated_total_paise: 2 * rate, nights: 2, amenities: ["Wi-Fi"] };
+  });
+  await page.route(`**/api/v1/public/${slug}/availability?**`, (route) => {
+    const dates = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: { hotel_name: "Banyan", currency: "INR", arrival_date: dates.get("arrival"),
+      departure_date: dates.get("departure"), guests: 2, nights: 2, available_rooms: offers } });
+  });
+  await page.route(`**/api/v1/public/${slug}/booking-options?**`, (route) => route.fulfill({ json: { options: [] } }));
+  await page.goto(`/booking/${slug}`);
+  const grouped = page.getByRole("group", { name: "Choose a room category" });
+  await expect(grouped.getByRole("radio")).toHaveCount(2);
+  await expect(grouped.getByText("2 rooms available")).toBeVisible();
+  await expect(grouped.getByText(/Room 205|Room 206/)).toHaveCount(0);
+  await expect(grouped.getByText("₹7,250")).toBeVisible();
+  await grouped.getByRole("combobox", { name: "Rooms", exact: true }).selectOption("2");
+  await expect(page.getByText("₹14,500 combined per night")).toBeVisible();
+  await expect(page.getByText("₹29,000 total")).toBeVisible();
+  await expect(page.getByText("Courtyard Suite · Room 205 · 1 guest")).toBeVisible();
+  await expect(page.getByText("Courtyard Suite · Room 206 · 1 guest")).toBeVisible();
+  await page.route(`**/api/v1/public/${slug}/booking-groups`, async (route) => {
+    const body = route.request().postDataJSON();
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    expect(body.expected_total_paise).toBe(2900000);
+    expect(body.rooms.map((room: { room_id: string; guests: number }) => [room.room_id, room.guests])).toEqual([["suite-205", 1], ["suite-206", 1]]);
+    return route.fulfill({ status: 409, json: { code: "room_unavailable", message: "Room unavailable" } });
+  });
+  await page.getByLabel("Full name").fill("Synthetic Group");
+  await page.getByRole("button", { name: "Confirm booking option" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "no longer available" })).toBeVisible();
+});

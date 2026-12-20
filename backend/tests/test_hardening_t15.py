@@ -92,6 +92,15 @@ def _seed_hardening_fixture(SessionLocal):
         return {"exchange_code": raw_code, "hotel_slug": hotel.slug}
 
 
+def test_log_keeps_generated_request_uuid_searchable() -> None:
+    formatter = RedactingJsonFormatter()
+    record = logging.LogRecord("stayos.guest_access", logging.INFO, __file__, 1, "Guest access rejected", (), None)
+    record.request_id = "20495784-8123-4bef-9b32-461abcdef089"
+    assert json.loads(formatter.format(record))["request_id"] == record.request_id
+    record.request_id = "+91-9876543210"
+    assert json.loads(formatter.format(record))["request_id"] == "[PHONE]"
+
+
 def test_security_headers_redacted_logs_cors_rate_limits_and_csrf(
     migrated_test_engine, monkeypatch
 ) -> None:

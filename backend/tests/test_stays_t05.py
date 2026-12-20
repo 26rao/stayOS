@@ -314,10 +314,16 @@ def test_checkin_room_qr_privacy_and_guest_session_lifecycle(
         cred = issued.json()["credential"]
         gs_id = uuid.UUID(issued.json()["guest_session_id"])
 
+        # Rendering the room QR again must leave the freshly issued code untouched.
+        rendered_again = client.get(f"/api/v1/hotels/{hotel_a_id}/rooms/{room_ready_id}/qr", headers=rec_hdr)
+        assert rendered_again.status_code == 200
+        assert rendered_again.json()["access_url"] == issued.json()["access_url"]
+
         with SessionLocal() as session:
             gs_row = session.get(GuestSession, gs_id)
             assert gs_row is not None
             assert gs_row.exchange_code_hash == hash_guest_token(cred)
+            assert gs_row.revoked_at is None
             assert gs_row.exchange_code_hash != cred
             assert gs_row.token_hash is None
 

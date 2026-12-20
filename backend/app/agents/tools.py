@@ -6,6 +6,7 @@ import re
 import secrets
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from pydantic import ValidationError
@@ -508,9 +509,39 @@ def execute_agent_tool(
                 )
 
             assert isinstance(parsed, PrepareBookingOptionArgs)
-            if parsed.option_number > len(options):
+            previous_options = None
+            if conversation_id is not None:
+                recent_searches = session.scalars(
+                    select(AgentAction).where(
+                        AgentAction.hotel_id == actor.hotel_id,
+                        AgentAction.conversation_id == conversation_id,
+                        AgentAction.stay_id.is_(None),
+                        AgentAction.tool.in_(("search_booking_options", "check_availability")),
+                        AgentAction.status == "executed",
+                    ).order_by(AgentAction.created_at.desc(), AgentAction.id.desc()).limit(4)
+                ).all()
+                last_quote = next((row for row in recent_searches if row.result_summary.get("options")), None)
+                if last_quote is not None:
+                    if last_quote.created_at < datetime.now(timezone.utc) - timedelta(minutes=20):
+                        raise AppError(409, "option_unavailable", "That quote expired. Search again before choosing a room.")
+                    query = last_quote.validated_payload_json
+                    if any(query.get(field) != parsed_dict[field] for field in ("arrival_date", "departure_date", "guests")):
+                        raise AppError(409, "option_unavailable", "Search again with the updated dates or guest count before selecting an option.")
+                    previous_options = last_quote.result_summary["options"]
+
+            if previous_options is not None:
+                if parsed.option_number > len(previous_options):
+                    raise AppError(409, "option_unavailable", "That option was not in the last quote. Search for updated options.")
+                selected_quote = previous_options[parsed.option_number - 1]
+                if parsed.kind is not None and selected_quote.get("kind") != parsed.kind:
+                    raise AppError(409, "option_unavailable", "That option does not match the requested room arrangement. Search for updated options.")
+                option = next((entry for entry in options if entry.model_dump(mode="json") == selected_quote), None)
+                if option is None:
+                    raise AppError(409, "option_unavailable", "That option or price has changed. Search for updated options.")
+            elif parsed.option_number > len(options):
                 raise AppError(409, "option_unavailable", "This option is no longer listed. Search for updated options.")
-            option = options[parsed.option_number - 1]
+            else:
+                option = options[parsed.option_number - 1]
             booking = GroupReservationCreate(
                 arrival_date=option.arrival_date, departure_date=option.departure_date, guests=parsed.guests,
                 rooms=option.rooms, expected_total_paise=option.total_paise, guest_name=parsed.guest_name,
