@@ -318,3 +318,21 @@ Both CI jobs, Vercel and Render passed. Readiness showed PostgreSQL, pgvector, b
 | Physical iPhone | Not tested by the assistant. |
 
 The modal regression checks visibility in the viewport after opening and reopening a row, keyboard dismissal, focus restoration and no accidental credential reissue. Printing excludes the access code. The sanitized support reference for the successful exchange is `522b2c35-5c4a-4a55-9a74-26ae5200a849`.
+
+### Deployed drawer and approved completion
+
+| Check | Hosted result |
+| --- | --- |
+| Actual room 204 drawer | Vercel `4b65b4b` opened a native modal within the 390×844 mobile browser viewport. A direct table fetch had stalled. Playwright forwarded only reservation-list requests to the live API and returned the unchanged 200 responses. QR generation, issuance, exchange and billing used the actual application endpoints. The native table later loaded and showed the checked-out reservation. [Capture without access code](screenshots/live-qa/reception-guest-access-room204.png) |
+| First exchange and refresh after deployment | Both returned 200 for the correct room, stay and reservation. The QR-only print article rendered in Chromium print mode. Support reference `a2244f0f-ced1-4273-b255-3ac216ab0c2d`. |
+| Concierge and housekeeping | A real assistant tool created one towel request, the housekeeping task was completed, and matching WebSocket frames arrived in the authenticated guest and owner staff contexts. |
+| Order and settlement | One ₹140 Cardamom Chai order was delivered through the actual kitchen workflow. Guest and staff sockets received order frames. The ₹16,640 folio was paid once through `manual_demo`. |
+| Checkout and revocation | HTTP 200, a turnover task, two guest sessions revoked and HTTP 401 from both clients afterward. PostgreSQL confirmed the stay was checked out with the one payment, delivered order, completed towel request and zero active guest token rows. |
+| Policy v4 | The owner upload returned 201 and superseded v3. Queries cited v4 for Deluxe occupancy and cited v4 and the dining guide for consistent breakfast and room-service hours. Eight distinct policy titles remain; this operation only changed one title's active version. |
+| Responsive imagery | The three generated 1200×800 WebP room illustrations matched their hosted files. The booking page uses the canonical Banyan name and keeps its fictional-property disclosure. |
+
+Room 204's tested stay is now closed. For an independent iPhone retest, reception must use a currently checked-in synthetic reservation. In **Guest access**, scan or copy the room link, then enter a separately issued, unused code in Safari. Refresh and verify the same room. Keep the code out of screenshots and chat. A physical iPhone was not used during this audit.
+
+The private backup, dependency guard and exact isolated row counts are documented in the [controlled reset proposal](controlled-demo-reset.md). The hosted workflow created no extra reservation and made no real payment. The hosted reset remains unapproved and unexecuted.
+
+Final main commit `b7deaa7` passed both GitHub Actions jobs after two old fixture assertions were aligned with the canonical property name. The full local Playwright suite passed 16 checks. Vercel reported a successful production deployment. Render's unchanged backend returned ready with PostgreSQL, Redis and the required extensions. The approved CORS origin passed and a foreign origin was denied. All four QStash schedules were present, with HTTP 200 recorded in the recent sample for outbox, overdue tasks and low-stock delivery. [Final CI](https://github.com/26rao/stayOS/actions/runs/50815355444) · [Vercel](https://vercel.com/nehas-projects-c2f830a6/stay-os/5PDzBHnzVAVhVMqpwB79L5L7Jx46)
