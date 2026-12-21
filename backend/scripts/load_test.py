@@ -6,7 +6,8 @@ import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,10 @@ def run_concurrency_load_test(engine, *, concurrency: int = 8) -> dict[str, Any]
     """Run concurrent availability, booking race, stock-contention order, and concierge load."""
     SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     reset_rate_limiter(get_settings().normalized_redis_url)
+
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    booking_arrival = today + timedelta(days=7)
+    booking_departure = booking_arrival + timedelta(days=2)
 
     with SessionLocal() as session:
         session.execute(
@@ -82,8 +87,8 @@ def run_concurrency_load_test(engine, *, concurrency: int = 8) -> dict[str, Any]
             hotel_id=hotel.id,
             guest_id=guest.id,
             room_id=r101.id,
-            arrival_date=date(2026, 12, 10),
-            departure_date=date(2026, 12, 12),
+            arrival_date=today - timedelta(days=1),
+            departure_date=today + timedelta(days=2),
             guests_count=1,
             status="checked_in",
             nightly_rate_snapshot=300000,
@@ -161,7 +166,12 @@ def run_concurrency_load_test(engine, *, concurrency: int = 8) -> dict[str, Any]
             client = TestClient(app)
             t0 = time.perf_counter()
             r = client.get(
-                "/api/v1/public/load-test-hotel/availability?arrival=2026-12-20&departure=2026-12-22&guests=1"
+                "/api/v1/public/load-test-hotel/availability",
+                params={
+                    "arrival": booking_arrival.isoformat(),
+                    "departure": booking_departure.isoformat(),
+                    "guests": 1,
+                },
             )
             return r.status_code, (time.perf_counter() - t0) * 1000.0
 
@@ -172,8 +182,8 @@ def run_concurrency_load_test(engine, *, concurrency: int = 8) -> dict[str, Any]
                 "/api/v1/public/load-test-hotel/reservations",
                 json={
                     "room_id": room_102_id,
-                    "arrival_date": "2026-12-20",
-                    "departure_date": "2026-12-22",
+                    "arrival_date": booking_arrival.isoformat(),
+                    "departure_date": booking_departure.isoformat(),
                     "guests": 1,
                     "guest_name": f"Racer {idx}",
                 },
