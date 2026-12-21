@@ -18,6 +18,7 @@ import {
 import { ApiError, apiFetch, getStoredToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { hotelDate, shiftDate } from "@/lib/hotelDate";
+import { hotelDisplayName } from "@/lib/hotelDisplayName";
 import { useMinuteClock } from "@/lib/useMinuteClock";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
@@ -323,7 +324,7 @@ export default function StaffReservationsPage() {
 
         {visibleAccess && (
           <GuestAccessPanel
-            hotelName={hotelSlug === "banyan-courtyard-demo" ? "The Banyan Courtyard" : (activeMembership?.hotel_name ?? "StayOS")}
+            hotelName={hotelDisplayName(activeMembership?.hotel_name ?? "StayOS")}
             key={visibleAccess.stayId}
             room={visibleAccess.roomNumber}
             now={now}

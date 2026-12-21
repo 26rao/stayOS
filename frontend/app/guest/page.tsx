@@ -22,6 +22,7 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import { ApiError, guestFetch } from "@/lib/api";
+import { hotelDisplayName } from "@/lib/hotelDisplayName";
 import { useRealtimeSync } from "@/lib/useRealtimeSync";
 
 interface GuestMe {
@@ -542,7 +543,7 @@ export default function GuestHomePage() {
               StayOS · Guest access
             </Link>
             <h1 className="truncate text-lg font-semibold tracking-tight text-ink sm:text-xl">
-              {guest ? guest.hotel_name : "Your Stay"}
+              {guest ? hotelDisplayName(guest.hotel_name) : "Your Stay"}
             </h1>
           </div>
           <div className="flex items-center gap-2">
@@ -1059,7 +1060,7 @@ export default function GuestHomePage() {
                     </h2>
                     <Badge variant="neutral">{invoice.status}</Badge>
                   </div>
-                  <p className="mt-1 text-sm text-ink-muted">{guest.hotel_name} · Room {guest.room_number} · {guest.booking_reference}</p>
+                  <p className="mt-1 text-sm text-ink-muted">{hotelDisplayName(guest.hotel_name)} · Room {guest.room_number} · {guest.booking_reference}</p>
                   <Button type="button" className="print:hidden mt-2" size="sm" variant="secondary" onClick={() => window.print()}>Print itemized invoice</Button>
                   <ul className="mt-3 divide-y divide-border-warm text-sm">
                     {invoice.lines.map((line) => (

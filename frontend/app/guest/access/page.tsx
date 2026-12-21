@@ -7,6 +7,7 @@ import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import { IconBed, IconShield } from "@/components/ui/icons";
 import { Badge, Button, Card, ErrorBanner } from "@/components/ui/primitives";
 import { ApiError, apiFetch, guestFetch } from "@/lib/api";
+import { hotelDisplayName } from "@/lib/hotelDisplayName";
 
 const BOOKING_REFERENCE = /^(?:STY-(?:[0-9a-f]{8}|[0-9a-f]{16})|STG-[0-9a-f]{16}|BANYANP-\d{8}-\d{3})$/i;
 
@@ -124,7 +125,7 @@ function GuestAccessForm() {
           <div className="bg-forest px-5 py-6 text-white sm:px-6">
             <Badge variant="gold">QR Room Key Access</Badge>
             <h1 className="mt-3 text-xl font-semibold tracking-tight">
-              {roomInfo ? roomInfo.hotel_name : "Guest Room Access"}
+              {roomInfo ? hotelDisplayName(roomInfo.hotel_name) : "Guest Room Access"}
             </h1>
             <p className="mt-1 flex items-start gap-2 text-sm text-white/80">
               <IconBed className="mt-0.5 h-4 w-4 shrink-0 text-gold" />

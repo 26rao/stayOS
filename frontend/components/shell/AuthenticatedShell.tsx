@@ -36,6 +36,7 @@ import {
   type StaffRole,
 } from "@/lib/auth";
 import { cn } from "@/lib/cn";
+import { hotelDisplayName } from "@/lib/hotelDisplayName";
 
 function NavIcon({
   icon,
@@ -262,13 +263,13 @@ export function AuthenticatedShell({
               >
                 {memberships.map((m) => (
                   <option key={m.hotel_id} value={m.hotel_id}>
-                    {m.hotel_name} ({ROLE_LABELS[(m.role as StaffRole)] ?? m.role})
+                    {hotelDisplayName(m.hotel_name)} ({ROLE_LABELS[(m.role as StaffRole)] ?? m.role})
                   </option>
                 ))}
               </select>
             ) : (
               <p className="mt-1 truncate text-sm font-semibold text-ink">
-                {activeMembership.hotel_name}
+                {hotelDisplayName(activeMembership.hotel_name)}
               </p>
             )}
             {activeRole && (
@@ -410,7 +411,7 @@ export function AuthenticatedShell({
                   </h1>
                   {activeMembership && (
                     <span className="hidden text-xs text-ink-muted sm:inline">
-                      · {activeMembership.hotel_name}
+                      · {hotelDisplayName(activeMembership.hotel_name)}
                     </span>
                   )}
                 </div>
@@ -462,7 +463,7 @@ export function AuthenticatedShell({
                         {user?.email || "Authenticated staff"}
                       </p>
                       <p className="mt-0.5 text-[11px] text-ink-muted">
-                        {activeMembership?.hotel_name} ·{" "}
+                        {hotelDisplayName(activeMembership?.hotel_name ?? "")} ·{" "}
                         {activeRole ? ROLE_LABELS[activeRole] : activeMembership?.role}
                       </p>
                     </div>

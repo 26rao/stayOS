@@ -16,6 +16,7 @@ import {
   ROLE_LABELS,
   useAuth,
 } from "@/lib/auth";
+import { hotelDisplayName } from "@/lib/hotelDisplayName";
 
 function safeNextPath(raw: string | null): string | null {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
@@ -143,7 +144,7 @@ export default function LoginPage() {
                       Active session verified
                     </p>
                     <p className="mt-0.5 text-sm font-semibold text-ink">
-                      {activeMembership.hotel_name}
+                      {hotelDisplayName(activeMembership.hotel_name)}
                     </p>
                   </div>
                   <Badge variant="forest">{ROLE_LABELS[activeRole]}</Badge>

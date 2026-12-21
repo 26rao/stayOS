@@ -101,13 +101,15 @@ test("groups equivalent rooms and reviews a quantity as one atomic booking", asy
   });
   await page.route(`**/api/v1/public/${slug}/availability?**`, (route) => {
     const dates = new URL(route.request().url()).searchParams;
-    return route.fulfill({ json: { hotel_name: "Banyan", currency: "INR", arrival_date: dates.get("arrival"),
+    return route.fulfill({ json: { hotel_name: "The Banyan Courtyard (Demo)", currency: "INR", arrival_date: dates.get("arrival"),
       departure_date: dates.get("departure"), guests: 2, nights: 2, available_rooms: offers } });
   });
   await page.route(`**/api/v1/public/${slug}/booking-options?**`, (route) => route.fulfill({ json: { options: [] } }));
   await page.goto(`/booking/${slug}`);
   const grouped = page.getByRole("group", { name: "Choose a room category" });
   await expect(grouped.getByRole("radio")).toHaveCount(2);
+  await expect(page.getByRole("heading", { name: "The Banyan Courtyard", exact: true })).toBeVisible();
+  await expect(page.getByText("Fictional demo property", { exact: true })).toBeVisible();
   await expect(grouped.getByText("2 rooms available")).toBeVisible();
   await expect(grouped.getByText(/Room 205|Room 206/)).toHaveCount(0);
   await expect(grouped.getByText("₹7,250")).toBeVisible();

@@ -52,7 +52,7 @@ The hosted demo is backed by synthetic records for The Banyan Courtyard, a ficti
 
 Reservation recovery is deployed to Vercel and Render. Guests can compare multi-room stays, eligible extra beds, nearby dates, and itineraries with one room transfer. Four QStash schedules are active. [Release verification](PROGRESS.md#reservation-recovery-release)
 
-Reception provides a room QR or portal link and a separate one-time access code after check-in. Guests use the code to open a first-party browser session. The release evidence tracks hosted QR exchange, refresh, and physical-device coverage separately. [Live QA report](docs/live-qa-report.md) · [Isolated mobile guest portal evidence](docs/screenshots/live-qa/guest-portal-refinement-isolated.png)
+The guest onboarding release deployed to Vercel and Render with passing CI. The live booking page groups equivalent rooms and shows proposed allocations before confirmation. Reception gives guests a room QR or portal link and a separate one-time code. Hosted exchange with a fresh reception-issued code and physical iPhone verification still require reception sign-in. [Live QA report](docs/live-qa-report.md#december-20-release-follow-up) · [Hosted booking review](docs/screenshots/live-qa/booking-category-quantity-release.png)
 
 ## Features
 

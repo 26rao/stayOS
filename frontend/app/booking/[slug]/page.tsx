@@ -20,6 +20,7 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
+import { hotelDisplayName } from "@/lib/hotelDisplayName";
 import { BookingOptions, type BookingOption } from "./BookingOptions";
 
 interface AvailableRoom {
@@ -419,7 +420,7 @@ export default function PublicBookingPage() {
             <div className="flex flex-col justify-center bg-forest p-6 text-white sm:p-9 lg:p-12">
               {isDemo && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold">Fictional demo property</p>}
               <h1 id="property-title" className="mt-3 text-balance font-editorial text-4xl leading-tight tracking-tight sm:text-5xl">
-                {hotelName || (isDemo ? "The Banyan Courtyard" : "Reserve Your Stay")}
+                {hotelName ? hotelDisplayName(hotelName) : isDemo ? "The Banyan Courtyard" : "Reserve Your Stay"}
               </h1>
               <p className="mt-3 max-w-md text-sm leading-relaxed text-white/80 sm:text-base">
                 {isDemo ? "A courtyard retreat with breakfast, in-room dining and help just a tap away throughout your stay." : "Choose your dates and reserve directly with the hotel."}
@@ -510,7 +511,7 @@ export default function PublicBookingPage() {
           <Card className="print-document border-emerald-200 bg-emerald-50/70 p-6 sm:p-8">
             <Badge variant="success">Confirmed</Badge>
             <h2 ref={confirmationHeading} tabIndex={-1} className="mt-2 font-editorial text-3xl text-emerald-950">Booking confirmed</h2>
-            <p className="mt-2 text-sm text-emerald-900">{confirmation.hotel_name} · {confirmation.arrival_date} to {confirmation.departure_date} · {confirmation.guests} guests</p>
+            <p className="mt-2 text-sm text-emerald-900">{hotelDisplayName(confirmation.hotel_name)} · {confirmation.arrival_date} to {confirmation.departure_date} · {confirmation.guests} guests</p>
             <p className="mt-3 text-sm text-ink">Booking reference <strong className="font-mono">{confirmation.booking_reference}</strong></p>
             <ul className="mt-3 divide-y divide-emerald-200 text-sm">
               {confirmation.rooms.map((room) => <li key={room.id} className="py-2">
@@ -533,7 +534,7 @@ export default function PublicBookingPage() {
                   Reservation Confirmed
                 </h2>
                 <p className="mt-1 text-sm text-emerald-900">
-                  Your room at {confirmation.hotel_name} is reserved. Bring this reference to reception on your arrival date. After check-in, reception will provide the room QR and a one-time guest portal code.
+                  Your room at {hotelDisplayName(confirmation.hotel_name)} is reserved. Bring this reference to reception on your arrival date. After check-in, reception will provide the room QR and a one-time guest portal code.
                 </p>
               </div>
               <div className="rounded-xl border border-emerald-300 bg-white px-4 py-3 text-right">

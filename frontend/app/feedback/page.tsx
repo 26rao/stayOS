@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
+import { hotelDisplayName } from "@/lib/hotelDisplayName";
 
 interface FeedbackContext {
   hotel_name: string;
@@ -109,7 +110,7 @@ function PublicFeedbackForm() {
           className="space-y-4 rounded-lg border border-slate-200 bg-white p-6"
         >
           <div>
-            <h2 className="text-base font-semibold">{ctx.hotel_name}</h2>
+            <h2 className="text-base font-semibold">{hotelDisplayName(ctx.hotel_name)}</h2>
             <p className="text-xs text-slate-500">
               Room {ctx.room_number} · {ctx.arrival_date} to {ctx.departure_date}
             </p>
