@@ -50,7 +50,7 @@ test("unauthenticated visitor is redirected to login and role routing enforces a
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(page).toHaveURL(/\/manager$/);
-  await expect(page.getByText("The Banyan Courtyard (Demo)").first()).toBeVisible();
+  await expect(page.getByText("The Banyan Courtyard", { exact: true }).first()).toBeVisible();
   const sidebarNav = page.getByRole("navigation", {
     name: "Workspace navigation",
   });

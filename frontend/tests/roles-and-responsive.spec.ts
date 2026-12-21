@@ -293,7 +293,7 @@ test("manager hub shows shift queues and department roles stay scoped across vie
   });
   await page.goto("/booking/banyan-courtyard-demo");
   await expect(
-    page.getByRole("heading", { name: "The Banyan Courtyard (Demo)" }),
+    page.getByRole("heading", { name: "The Banyan Courtyard", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: "../docs/screenshots/booking-mobile.png",
