@@ -1,6 +1,6 @@
 # StayOS Architecture Decisions, Deployment Guide & Five-Minute Demo
 
-> **Fictional Data Notice**: All seeded rooms, guests, bookings, staff roles, menu items, and policies in **The Banyan Courtyard (Demo)** (`slug: banyan-courtyard-demo`) are synthetic fixtures. Do not load real guest PII or run a commercial pilot until owner UX validation, legal/privacy review, tax configuration, and live payment compliance checks are complete.
+The Banyan Courtyard is fictional. Its rooms, guests, bookings, staff and policies are synthetic. Commercial use requires separate privacy, tax and payment review.
 
 ---
 
@@ -9,11 +9,12 @@
 | Layer | Runtime / Service | Release & Health Controls | Config |
 | --- | --- | --- | --- |
 | **Frontend** | Next.js App Router on Vercel (HTTPS) | Built via `npm run build` (`NODE_ENV=production`), `NEXT_PUBLIC_*` build-time env vars | `frontend/` |
-| **Backend API** | FastAPI + Uvicorn (`--proxy-headers`) on Render | `preDeployCommand: alembic upgrade head`; health probe `GET /health/ready`; HTTPS TLS termination | `render.yaml`, `backend/Dockerfile` |
-| **Async Worker** | Celery Worker (`stayos-worker`) | Polls transactional outbox, dispatches notifications with dedupe keys, publishes Redis events | `render.yaml` (`app.workflows.celery_app`) |
-| **Scheduler** | Celery Beat (`stayos-scheduler`) | Runs periodic escalation (60s), low-stock alerts (300s), arrival reminders (3600s) | `render.yaml` (`app.workflows.celery_app`) |
-| **PostgreSQL** | Managed Supabase (`pgvector` + `btree_gist`) | Session Pooler `:5432` with `sslmode=require` (supports Alembic & advisory locks) | `DATABASE_URL` |
-| **Redis** | Managed Upstash Redis | `rediss://` TLS (`ssl_cert_reqs=required`) for Pub/Sub, Celery broker, and rate limiting | `REDIS_URL` |
+| **Backend API** | FastAPI and Uvicorn on Render | Startup runs `alembic upgrade head`. `GET /health/ready` checks PostgreSQL, extensions, and Redis. | `render.yaml` |
+| **Scheduled jobs** | Upstash QStash | Signed HTTP callbacks run outbox replay, overdue escalation, inventory alerts and arrival reminders. | `AUTOMATION_SCHEDULER=qstash` |
+| **Database and staff identity** | Supabase PostgreSQL, pgvector, btree_gist and Auth | PostgreSQL enforces booking constraints. FastAPI verifies staff tokens and checks tenant membership. | `DATABASE_URL`, `SUPABASE_URL` |
+| **Event delivery** | Upstash Redis and FastAPI WebSockets | The API publishes committed outbox events inline over Redis. Clients refetch authorized snapshots. The kitchen loads active tickets independently of closed history. | `REDIS_URL`, `OUTBOX_INLINE_PUBLISH=true` |
+| **AI and retrieval** | LangGraph, Groq and FastEmbed | FastEmbed vectors and Postgres full-text search ground policy answers. Permission-scoped tools read live data and require confirmation for paid actions. | `AGENT_PROVIDER`, `RAG_PROVIDER`, `RAG_EMBEDDING_PROVIDER` |
+| **Local automation alternative** | Optional Celery worker and Beat | Enable them only in local environments using `AUTOMATION_SCHEDULER=celery`. | `compose.yaml`, `app.workflows.celery_app` |
 
 ### Secret & Environment Hygiene
 - Store credentials solely in platform secret managers (`DATABASE_URL`, `REDIS_URL`, `SUPABASE_URL`, `RAZORPAY_WEBHOOK_SECRET`, optional `RAG_API_KEY`); `render.yaml` marks all secrets `sync: false`.
@@ -29,43 +30,25 @@
    cd backend
    .\.venv\Scripts\alembic.exe upgrade head
    ```
-2. **Seed the fictional 12-room hotel** (`101`–`106` Standard, `201`–`206` Deluxe, 5 staff roles, menu + recipes, inventory, 2 policy PDFs, 3 baseline reservations leaving Room `203` open):
+2. Start with the local seed or use the [premium demo seed](premium-demo.md) for the current 12-room, three-category dataset and all six staff roles.
    ```powershell
    cd backend
    .\.venv\Scripts\python.exe -m app.db.seed --owner-user-id <YOUR_SUPABASE_AUTH_UUID>
    ```
-3. **Reset demo data (non-production only)**:
-   ```powershell
-   cd backend
-   .\.venv\Scripts\python.exe scripts/demo_reset.py --confirm-demo
-   ```
-   > **Guardrail**: `demo_reset.py` and `reset_demo_environment()` check `APP_ENV in {"development", "demo", "staging", "test"}` and immediately refuse execution in `APP_ENV=production`, wiping only rows scoped to `banyan-courtyard-demo`.
+3. Use the [controlled demo reset proposal](controlled-demo-reset.md) for a hosted refresh. The legacy reset helper deletes memberships and is suitable only for a disposable local environment. The [day-of-demo planner](premium-demo.md#day-of-demo-arrival) usually makes a reset unnecessary for an interview.
 
 ---
 
-## 3. Five-Minute Live Demo (Phone + Laptop)
+## 3. Five-Minute Live Demo
 
-**Setup before starting**:
-- Laptop signed in as seeded staff/owner via `/login` with `/staff/reservations`, `/staff/kitchen`, `/staff/tasks`, and `/owner/analytics` open in tabs.
-- Phone ready to scan the generated room QR or open `/guest/access?hotel=banyan-courtyard-demo&room=203`.
+Before the demo, run the [read-only arrival planner](premium-demo.md#day-of-demo-arrival) and pick a ready synthetic reservation for the hotel's local date. Open reception, kitchen, housekeeping, and owner in separate signed-in profiles. Use a separate guest profile or phone. Use synthetic records and approved writes for the walkthrough.
 
-**Walkthrough**:
-1. **[0:00–1:00] Public Booking (Phone or Laptop)**:
-   - Open `/booking/banyan-courtyard-demo`, search available rooms for today + 2 nights, select **Room 203 (Deluxe)**, submit reservation -> booking reference confirmed (`nightly_rate_snapshot` locked server-side).
-2. **[1:00–1:45] Check-in, QR & Credential Exchange (Laptop -> Phone)**:
-   - On laptop `/staff/reservations`, click **Check in** on Room `203`, issue an expiring stay credential, and display the Room `203` QR code (static room identifier only — never grants access alone).
-   - Scan QR on phone -> opens `/guest/access?hotel=banyan-courtyard-demo&room=203` -> enter issued credential -> `/guest` unlocks (`HttpOnly` session cookie + double-submit `stayos_csrf_token`).
-3. **[1:45–3:00] AI Stay Concierge & Live Staff Sync (Phone -> Laptop)**:
-   - On phone `/guest`, send multi-intent concierge prompt: *"What time is breakfast, send 2 extra towels, and prepare 1 Masala Chai & Filter Coffee Combo."*
-   - Concierge returns grounded breakfast policy citation (from seeded `Dining, Wi-Fi & Housekeeping Guide`), immediately creates housekeeping request for extra towels, and holds the paid order (`Rs 180`) behind explicit confirmation button.
-   - Tap **Confirm** on phone -> watch laptop `/staff/kitchen` and `/staff/tasks` update live via WebSockets + Redis Pub/Sub without page reload.
-4. **[3:00–4:15] Fulfillment, Billing & Checkout (Laptop)**:
-   - Advance kitchen order (`accepted -> preparing -> ready -> delivered`) and housekeeping task (`assigned -> in_progress -> completed`).
-   - Open `/staff/billing/<stayId>`, finalize invoice (room nights + delivered order, zero double counting), record manual/sandbox payment, and click **Check out**.
-   - Verify Room `203` turns `dirty`, a cleaning task is created atomically, and phone refresh on `/guest` is revoked (`401`).
-5. **[4:15–5:00] Owner Analytics, Agent Trace & Evaluation**:
-   - Open `/owner/analytics` to show real SQL KPIs (Occupancy, ADR, RevPAR, feedback ratings, low stock).
-   - Inspect [docs/evaluation_report.md](evaluation_report.md) comparing keyword/vector/hybrid RAG and routed vs. single-agent tool execution.
+1. **0:00–0:45 · Booking.** Search the [customer booking page](https://stay-os-eight.vercel.app/booking/banyan-courtyard-demo) for two nights and four guests. Compare a group quote with an eligible extra bed if available. Show the room allocation and server-calculated total before confirmation.
+2. **0:45–1:30 · Check-in.** Find the selected synthetic reservation and check in. Scan or open its room QR, then enter the freshly issued one-time code separately. Refresh to verify the same guest session.
+3. **1:30–2:30 · Concierge and orders.** Ask about breakfast and open its citation. Request towels, then choose a currently available menu item and review the total before confirming the simulated order.
+4. **2:30–3:45 · Fulfillment.** Watch the order and towel request appear in their staff queues. Advance the kitchen ticket to Delivered and the housekeeping task to Completed. Keep the guest view open to show the automatic updates.
+5. **3:45–4:30 · Billing and checkout.** Verify the folio includes room nights and the delivered order once. Record a `manual_demo` settlement, check out, and verify guest access is revoked and a turnover task is created.
+6. **4:30–5:00 · Analytics and architecture.** Open owner occupancy, revenue, ADR, or RevPAR. Explain the PostgreSQL reservation constraint, the outbox-to-WebSocket path, and why the assistant uses live tools for prices. [Live Groq evaluation](live_groq_evaluation_report.md)
 
 ---
 

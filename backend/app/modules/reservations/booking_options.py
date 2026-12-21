@@ -5,8 +5,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -16,7 +15,12 @@ from app.modules.hotels.models import Room, RoomType
 from app.modules.reservations.extra_beds import BedHold, peak_beds, room_extra_bed_limit
 from app.modules.reservations.models import Reservation
 from app.modules.reservations.schemas import BookingOptions, BookingPlan, BookingRoomQuote
-from app.modules.reservations.service import _get_active_hotel_by_slug, _validate_dates, blocking_reservations, hotel_rooms
+from app.modules.reservations.service import (
+    _get_active_hotel_by_slug,
+    _validate_public_booking_dates,
+    blocking_reservations,
+    hotel_rooms,
+)
 
 
 @dataclass
@@ -214,10 +218,7 @@ def get_booking_options(session: Session, *, slug: str, arrival: date, departure
     if not 1 <= guests <= 20:
         raise AppError(400, "invalid_guests", "Enter between 1 and 20 guests")
     hotel = _get_active_hotel_by_slug(session, slug)
-    nights = _validate_dates(arrival, departure, hotel.max_stay_nights)
-    today = datetime.now(ZoneInfo(hotel.timezone)).date()
-    if arrival < today:
-        raise AppError(400, "past_arrival", "Choose an arrival on or after today at the hotel")
+    nights, today = _validate_public_booking_dates(hotel, arrival, departure)
     window = get_settings().booking_flexible_days
     first = date.fromordinal(max(today.toordinal(), arrival.toordinal() - window))
     last = date.fromordinal(min(date.max.toordinal() - nights, arrival.toordinal() + window))

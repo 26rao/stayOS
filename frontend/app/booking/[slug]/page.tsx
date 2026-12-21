@@ -20,6 +20,7 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import { ApiError, apiFetch } from "@/lib/api";
+import { hotelDate, shiftDate } from "@/lib/hotelDate";
 import { hotelDisplayName } from "@/lib/hotelDisplayName";
 import { BookingOptions, type BookingOption } from "./BookingOptions";
 
@@ -39,6 +40,7 @@ interface AvailabilityResponse {
   hotel_name: string;
   hotel_slug: string;
   currency: string;
+  timezone?: string;
   arrival_date: string;
   departure_date: string;
   guests: number;
@@ -96,18 +98,6 @@ interface AssistantChatTurn {
 
 const DEMO_SLUG = "banyan-courtyard-demo";
 
-function stayDate(days: number, isDemo: boolean): string {
-  const localDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: isDemo ? "Asia/Kolkata" : undefined,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  const d = new Date(`${localDate}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 const demoRooms: Record<string, { image: string; description: string; amenities: string }> = {
   standard: { image: "/demo/banyan-standard.webp", description: "A quiet courtyard retreat for a short stay.", amenities: "Wi-Fi · In-room dining" },
   deluxe: { image: "/demo/banyan-deluxe.webp", description: "A larger room with space to unwind between outings.", amenities: "Wi-Fi · Courtyard access · In-room dining" },
@@ -149,9 +139,11 @@ export default function PublicBookingPage() {
   const params = useParams<{ slug: string }>();
   const slug = params?.slug ?? "";
   const isDemo = slug === DEMO_SLUG;
+  const defaultTimeZone = isDemo ? "Asia/Kolkata" : undefined;
 
   const [arrival, setArrival] = useState("");
   const [departure, setDeparture] = useState("");
+  const [hotelTimeZone, setHotelTimeZone] = useState<string>();
   const [guestInput, setGuestInput] = useState("2");
   const guests = Number(guestInput);
 
@@ -222,6 +214,7 @@ export default function PublicBookingPage() {
         );
         if (controller.signal.aborted) return;
         setHotelName(res.hotel_name);
+        setHotelTimeZone(res.timezone);
         setAvailability(res);
         setCheckedCriteria(`${slug}:${aDate}:${dDate}:${guestCount}`);
         setSelectedRoomId(groupRoomOffers(res.available_rooms)[0]?.[0].room_id ?? "");
@@ -251,16 +244,21 @@ export default function PublicBookingPage() {
   );
 
   useEffect(() => {
-    const firstDay = stayDate(1, isDemo);
-    const lastDay = stayDate(3, isDemo);
+    const today = hotelDate(defaultTimeZone);
+    const firstDay = shiftDate(today, 1);
+    const lastDay = shiftDate(today, 3);
     setArrival(firstDay);
     setDeparture(lastDay);
     setGuestInput("2");
     setHotelName("");
+    setHotelTimeZone(undefined);
     setAvailability(null);
     void runSearch(firstDay, lastDay, 2);
     return () => activeSearch.current?.abort();
-  }, [isDemo, runSearch]);
+  }, [defaultTimeZone, runSearch]);
+
+  const today = arrival && (hotelTimeZone || defaultTimeZone)
+    ? hotelDate(hotelTimeZone ?? defaultTimeZone) : undefined;
 
   useEffect(() => {
     if (confirmation) confirmationHeading.current?.focus();
@@ -269,6 +267,10 @@ export default function PublicBookingPage() {
   async function handleSearch(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (bookingInFlight.current) return;
+    if (today && arrival < today) {
+      setError("Choose an arrival on or after today at the hotel.");
+      return;
+    }
     if (departure <= arrival) {
       setError("Check-out must be after check-in.");
       return;
@@ -450,6 +452,7 @@ export default function PublicBookingPage() {
                 type="date"
                 required
                 disabled={booking}
+                min={today}
                 value={arrival}
                 onChange={(e) => setArrival(e.target.value)}
                 className="mt-1.5 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm text-ink"
@@ -468,7 +471,7 @@ export default function PublicBookingPage() {
                 type="date"
                 required
                 disabled={booking}
-                min={arrival || undefined}
+                min={arrival ? shiftDate(arrival, 1) : undefined}
                 value={departure}
                 onChange={(e) => setDeparture(e.target.value)}
                 className="mt-1.5 h-10 w-full rounded-lg border border-border-warm bg-surface px-3 text-sm text-ink"

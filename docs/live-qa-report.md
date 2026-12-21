@@ -6,9 +6,9 @@ Audit date **December 18, 2026**. Property time zone **Asia/Kolkata**. Browser a
 
 | PASS | FAIL | BLOCKED | NOT TESTED | NOT APPLICABLE | Total |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 33 | 1 | 79 | 0 | 0 | 113 |
+| 76 | 1 | 36 | 0 | 0 | 113 |
 
-The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. This audit tallies its own direct evidence. The confirmed multi-turn AI defect is an additional scenario, outside the 113 numbered checks. The operator reported all six roles signed in and approved one booking. The test harness lost those browser contexts before it verified the sessions. Render then returned HTTP 502 before the booking was submitted. The restricted and downstream workflows remain blocked.
+The matrix combines the original hosted audit and direct retests through December 21. The initial harness lost its authentication contexts during an HTTP 502 outage. Later runs verified all six staff roles and the room 204 and room 105 workflows. The multi-turn AI and real-time cases are tracked separately below.
 
 ## Acceptance matrix
 
@@ -37,7 +37,7 @@ The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. T
 | BK-08 | Long stay returns continuous or split coverage | PASS | December 20–January 19 returned a continuously available Standard room. The separate 14-night test returned two adjoining segments. |
 | BK-09 | Split stay discloses transfer dates | PASS | UI stated one room change and both segment dates, with a December 27 transfer and ₹88,200 total. |
 | BK-10 | Booking review shows allocation and total | PASS | Two rooms at two guests each. Review matched the ₹14,000 live quote. |
-| BK-11 | Confirmed synthetic booking returns reference | BLOCKED | Hosted booking approval required. |
+| BK-11 | Confirmed synthetic booking returns reference | PASS | Hosted assistant confirmed STY-96F373DF and returned the same reference on replay. |
 | BK-12 | Printable booking confirmation works | BLOCKED | Requires an approved confirmed booking in the checkout flow. |
 | BK-13 | Overlapping searches exclude the booked room | PASS | A read-only comparison used an existing confirmed synthetic reservation. The live API excluded room 102 for December 18–20 and offered it for the adjacent December 20–21 stay. Both searches returned HTTP 200. |
 
@@ -58,15 +58,15 @@ The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. T
 | ID | Check | Status | Live evidence or blocker |
 | --- | --- | --- | --- |
 | OWN-01 | Login redirects to executive overview | BLOCKED | Requires an authenticated owner context. |
-| OWN-02 | Revenue and collected payments are visible | BLOCKED | Requires an authenticated owner context. |
-| OWN-03 | Occupancy, ADR and RevPAR display correctly | BLOCKED | Requires an authenticated owner context. |
+| OWN-02 | Revenue and collected payments are visible | PASS | Authorized analytics returned recognized room revenue and collected payments. |
+| OWN-03 | Occupancy, ADR and RevPAR display correctly | PASS | Live analytics returned occupancy 52.38%, ADR ₹4,647.73 and RevPAR ₹2,434.52. |
 | OWN-04 | 7/14/30-day analytics filters update | BLOCKED | Requires an authenticated owner context. |
 | OWN-05 | Booking trends and revenue charts load | BLOCKED | Requires an authenticated owner context. |
-| OWN-06 | Guest feedback and operational metrics appear | BLOCKED | Owner session required. Hosted aggregate counts confirmed 40 feedback records and 50 service requests, including 1 feedback and 13 requests in the last 7 days. |
-| OWN-07 | Actual stock quantities appear | BLOCKED | Requires an authenticated owner context. |
+| OWN-06 | Guest feedback and operational metrics appear | PASS | Authorized endpoints returned response metrics and 40 feedback records. |
+| OWN-07 | Actual stock quantities appear | PASS | The owner inventory API returned actual stock quantities for 30 items. |
 | OWN-08 | Low-stock alerts appear | BLOCKED | Requires an authenticated owner context. |
-| OWN-09 | AI Knowledge shows hotel documents | BLOCKED | Requires an authenticated owner context. |
-| OWN-10 | Automation & Alerts shows notifications | BLOCKED | Requires an authenticated owner context. |
+| OWN-09 | AI Knowledge shows hotel documents | PASS | The owner index returned eight active documents, including policy v4. |
+| OWN-10 | Automation & Alerts shows notifications | PASS | The owner alerts API returned 87 actual notifications at the time. |
 | OWN-11 | Logout works | BLOCKED | Requires an authenticated owner context. |
 
 ### Manager dashboard
@@ -78,8 +78,8 @@ The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. T
 | MGR-03 | Room readiness and occupancy are distinct | BLOCKED | Requires an authenticated manager context. |
 | MGR-04 | Pending and overdue tasks appear | BLOCKED | Requires an authenticated manager context. |
 | MGR-05 | Manager can assign a synthetic task | BLOCKED | Requires manager session and hosted approval for the assignment. |
-| MGR-06 | Department queues are accessible | BLOCKED | Requires an authenticated manager context. |
-| MGR-07 | Owner-only financial analytics are denied | BLOCKED | Requires an authenticated manager context. |
+| MGR-06 | Department queues are accessible | PASS | The manager could read bookings, rooms and the operational tasks queue. |
+| MGR-07 | Owner-only financial analytics are denied | PASS | The manager received HTTP 403 from owner analytics and knowledge. |
 | MGR-08 | Inventory is read-only where required | BLOCKED | Requires an authenticated manager context. |
 
 ### Reception and check-in
@@ -92,11 +92,11 @@ The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. T
 | REC-04 | Date navigation and room-category filters work | BLOCKED | Requires an authenticated reception context. |
 | REC-05 | Future arrival check-in is denied | BLOCKED | Requires an authenticated reception context. |
 | REC-06 | Dirty or occupied room shows actionable reason | BLOCKED | Requires an authenticated reception context. |
-| REC-07 | Eligible ready reservation checks in | BLOCKED | Requires reception authentication and hosted approval. |
-| REC-08 | Status changes to Checked In | BLOCKED | Requires approved check-in. |
-| REC-09 | Room QR generation | BLOCKED | Requires authenticated reception and an eligible stay. |
-| REC-10 | QR download and portal-link copy | BLOCKED | Requires authenticated reception QR panel. |
-| REC-11 | One-time credential issued | BLOCKED | Requires reception authentication and hosted approval. |
+| REC-07 | Eligible ready reservation checks in | PASS | Eligible room 204 checked in on the prior approved hosted journey. |
+| REC-08 | Status changes to Checked In | PASS | Room 204 became an active checked-in stay and permitted guest issuance. |
+| REC-09 | Room QR generation | PASS | The room 204 QR SVG decoded to the expected HTTPS URL. |
+| REC-10 | QR download and portal-link copy | PASS | The actual room 204 drawer passed download and clipboard checks. |
+| REC-11 | One-time credential issued | PASS | Hosted reception issuance returned HTTP 201 for rooms 204 and 105. |
 | REC-12 | Search by shared group reference | BLOCKED | Requires approved group and reception session. |
 | REC-13 | Group rooms check in separately | BLOCKED | Requires eligible group rooms, reception session and approval. |
 
@@ -107,25 +107,25 @@ The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. T
 | GST-01 | Room QR resolves on mobile | PASS | Room 203 live deep link loaded in iPhone 13 emulation, 390 × 664, HTTP 200. |
 | GST-02 | QR alone does not unlock private services | PASS | Fresh mobile Chromium showed only the credential gate. Edge reached the same gate and a credentialed /guest/me fetch returned HTTP 401 unauthenticated. |
 | GST-03 | Invalid access code is denied | PASS | Live exchange returned HTTP 401, unauthenticated, with a safe invalid-or-used message. |
-| GST-04 | Valid code activates guest session | BLOCKED | Requires an approved, valid one-time credential and a guest session. |
-| GST-05 | Used code cannot be exchanged twice | BLOCKED | Requires an approved, valid one-time credential and a guest session. |
-| GST-06 | Correct room and stay information appears | BLOCKED | Requires an approved, valid one-time credential and a guest session. |
+| GST-04 | Valid code activates guest session | PASS | Hosted mobile Chromium exchanged fresh codes for rooms 204 and 105. |
+| GST-05 | Used code cannot be exchanged twice | PASS | The hosted exchange rejected a used code with HTTP 401. |
+| GST-06 | Correct room and stay information appears | PASS | The guest profile returned the correct room, stay and booking. |
 | GST-07 | Stay, Concierge, Dining, Requests and Invoice work | BLOCKED | Requires an approved, valid one-time credential and a guest session. |
 | GST-08 | Cross-room private guest access is denied | BLOCKED | Requires an approved, valid one-time credential and a guest session. |
-| GST-09 | Guest session persists after refresh | BLOCKED | Requires an approved, valid one-time credential and a guest session. |
+| GST-09 | Guest session persists after refresh | PASS | Room 105 returned the same guest identity after reload with HTTP 200. |
 
 ### Guest AI concierge
 
 | ID | Check | Status | Live evidence or blocker |
 | --- | --- | --- | --- |
 | CON-01 | Hotel policy answer includes citations | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| CON-02 | Creates a real towel request | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| CON-03 | Towel request appears in guest history | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| CON-04 | Creates a maintenance request | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| CON-02 | Creates a real towel request | PASS | Real Groq persisted one approved towel request for room 204. |
+| CON-03 | Towel request appears in guest history | PASS | The room 204 guest received the request and its completion update. |
+| CON-04 | Creates a maintenance request | PASS | Groq executed create_service_request for room 105 and persisted one repair. |
 | CON-05 | Multi-intent handles information and services | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
 | CON-06 | Paid order requires confirmation | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
 | CON-07 | Declining leaves no paid order | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| CON-08 | Reports actual results without invented success | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| CON-08 | Reports actual results without invented success | PASS | The repair tool result matched the persisted guest request and staff task. |
 
 ### Dining and kitchen
 
@@ -134,46 +134,46 @@ The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. T
 | DIN-01 | Guest menu images and actual prices | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
 | DIN-02 | Unavailable menu item cannot be ordered | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
 | DIN-03 | Cart quantity and total update | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| DIN-04 | Confirmed order appears in kitchen | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| DIN-05 | Kitchen advances permitted order states | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| DIN-06 | Guest sees progress without refreshing | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| DIN-07 | Delivered order appears on invoice | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| DIN-08 | Kitchen is denied owner financial analytics | BLOCKED | Requires kitchen staff sign-in. |
+| DIN-04 | Confirmed order appears in kitchen | PASS | The room 105 ticket appeared in the deployed Placed lane and active API. |
+| DIN-05 | Kitchen advances permitted order states | PASS | Kitchen advanced the order through Accepted, Preparing, Ready and Delivered. |
+| DIN-06 | Guest sees progress without refreshing | PASS | The guest recovered Preparing on reconnect and saw Ready and Delivered automatically. |
+| DIN-07 | Delivered order appears on invoice | PASS | The folio added the delivered ₹1,090 order exactly once. |
+| DIN-08 | Kitchen is denied owner financial analytics | PASS | The kitchen role received HTTP 403 from owner analytics. |
 
 ### Housekeeping
 
 | ID | Check | Status | Live evidence or blocker |
 | --- | --- | --- | --- |
-| HSK-01 | Towel request appears in queue | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| HSK-02 | Room and task details match | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| HSK-03 | Staff advance allowed task states | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| HSK-04 | Guest sees completed request | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| HSK-01 | Towel request appears in queue | PASS | The previous room 204 towel request reached the housekeeping queue. |
+| HSK-02 | Room and task details match | PASS | The room 204 towel task matched its guest request and stay. |
+| HSK-03 | Staff advance allowed task states | PASS | Housekeeping advanced the room 204 towel request to completion. |
+| HSK-04 | Guest sees completed request | PASS | The room 204 guest received the task completion event. |
 | HSK-05 | Cleaning updates room readiness | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
 
 ### Maintenance
 
 | ID | Check | Status | Live evidence or blocker |
 | --- | --- | --- | --- |
-| MNT-01 | Repair request appears in queue | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| MNT-01 | Repair request appears in queue | PASS | Maintenance received the matching room 105 task and task.created event. |
 | MNT-02 | Priority and urgency filters work | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| MNT-03 | Assigned issue can be resolved | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| MNT-04 | Guest receives status changes | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| MNT-05 | Restricted department actions denied | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| MNT-03 | Assigned issue can be resolved | PASS | Maintenance assigned, progressed and completed the room 105 repair. |
+| MNT-04 | Guest receives status changes | PASS | The guest automatically received task.transitioned and loaded the completed repair. |
+| MNT-05 | Restricted department actions denied | PASS | Both departments received HTTP 403 from the other's restricted task list. |
 
 ### Billing and checkout
 
 | ID | Check | Status | Live evidence or blocker |
 | --- | --- | --- | --- |
-| BIL-01 | Room-night charges match the quote | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| BIL-02 | Delivered food appears as line item | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| BIL-01 | Room-night charges match the quote | PASS | The room 105 room-night line matched its confirmed ₹10,500 price. |
+| BIL-02 | Delivered food appears as line item | PASS | The room 105 invoice contained one ₹1,090 delivered-order line. |
 | BIL-03 | Extra-bed charge is correct | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| BIL-04 | Invoice total equals its line items | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| BIL-04 | Invoice total equals its line items | PASS | The room-night and order line summed to ₹11,590. |
 | BIL-05 | Printable folio works | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| BIL-06 | manual_demo settlement succeeds | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| BIL-07 | Checkout completes | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| BIL-08 | Old guest session is revoked | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| BIL-06 | manual_demo settlement succeeds | PASS | A single manual_demo settlement marked the room 105 folio paid at zero balance. |
+| BIL-07 | Checkout completes | PASS | Normal room 105 checkout returned HTTP 200. |
+| BIL-08 | Old guest session is revoked | PASS | Checkout revoked three sessions and the guest profile returned HTTP 401. |
 | BIL-09 | Room cannot check in again until cleaned | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
-| BIL-10 | Housekeeping receives turnover task | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
+| BIL-10 | Housekeeping receives turnover task | PASS | The turnover task appeared in the authorized API and the room became dirty. |
 | BIL-11 | Completed transactions reflect in owner analytics | BLOCKED | Requires the authenticated role or guest session and the approved synthetic workflow. |
 
 ### Automation and security
@@ -186,7 +186,7 @@ The user-provided baseline was 44 passed, 12 failed, 4 skipped and 53 pending. T
 | SEC-04 | Daily arrival-reminder callback succeeds | PASS | HTTP 200 provider delivery at 08:01:03 UTC. |
 | SEC-05 | Repeated callback does not duplicate notifications | PASS | Real 06:01 and 12:01 UTC low-stock callbacks both returned HTTP 200. All four items continuously below threshold had exactly one same-day alert each. The sample covers repeated scheduled execution. |
 | SEC-06 | Logged-out access to private dashboards is denied | PASS | Anonymous Edge reached /login from /owner/analytics, /manager, /staff/reservations, /staff/kitchen and /staff/tasks. |
-| SEC-07 | Manager/staff denied owner-only reports | BLOCKED | Requires authenticated non-owner sessions. |
+| SEC-07 | Manager/staff denied owner-only reports | PASS | The manager and kitchen accounts received HTTP 403 from owner analytics. |
 | SEC-08 | Incorrect login returns safe error | PASS | Synthetic nonexistent account got a Supabase HTTP 400 and visible alert. Login did not redirect. |
 | SEC-09 | Sensitive credentials are absent from UI and browser logs | BLOCKED | Authenticated credential and diagnostics check requires manual sign-in and an authorized guest session. |
 
@@ -333,7 +333,7 @@ The modal regression checks visibility in the viewport after opening and reopeni
 
 Room 204's tested stay is now closed. For an independent iPhone retest, reception must use a currently checked-in synthetic reservation. In **Guest access**, scan or copy the room link, then enter a separately issued, unused code in Safari. Refresh and verify the same room. Keep the code out of screenshots and chat. A physical iPhone was not used during this audit.
 
-The private backup, dependency guard and exact isolated row counts are documented in the [controlled reset proposal](controlled-demo-reset.md). The hosted workflow created no extra reservation and made no real payment. The hosted reset remains unapproved and unexecuted.
+The private backup, dependency guard and exact isolated row counts are documented in the [controlled data refresh](controlled-demo-reset.md). The hosted workflow created no extra reservation and made no real payment. The operator later approved the exact selective refresh after the room 105 checks.
 
 Final main commit `b7deaa7` passed both GitHub Actions jobs after two old fixture assertions were aligned with the canonical property name. The full local Playwright suite passed 16 checks. Vercel reported a successful production deployment. Render's unchanged backend returned ready with PostgreSQL, Redis and the required extensions. The approved CORS origin passed and a foreign origin was denied. All four QStash schedules were present, with HTTP 200 recorded in the recent sample for outbox, overdue tasks and low-stock delivery. [Final CI](https://github.com/26rao/stayOS/actions/runs/50815355444) · [Vercel](https://vercel.com/nehas-projects-c2f830a6/stay-os/5PDzBHnzVAVhVMqpwB79L5L7Jx46)
 
@@ -342,3 +342,20 @@ Final main commit `b7deaa7` passed both GitHub Actions jobs after two old fixtur
 The reported room 105 order was the 108th result in the kitchen API's oldest-first order. The actual authenticated kitchen API returned HTTP 200 for the unscoped first page, the second page, and the server-side Placed filter. The first page did not contain the order. The other two did. The dashboard only requested the first unscoped page, then applied Placed locally, with zero incoming tickets. The tenant/stay joins, three order items, stock movements, and processed outbox event were verified read-only before any authorized mutation.
 
 The fix reads a complete paginated active snapshot and separately requests recent closed orders. It does not use queued WebSocket payloads as the source of order details. A failed fetch is distinguishable from a successful empty snapshot.
+
+### Kitchen stabilization retest · December 21
+
+| Workflow | Status | Hosted evidence |
+| --- | --- | --- |
+| Active kitchen queue and authenticated state changes | PASS | The original ₹1,090 ticket appeared in the Placed lane. The deployed active-order API returned HTTP 200. The kitchen account advanced all four transitions. |
+| Guest order synchronization and reconnect | PASS | Guest and kitchen connections returned WebSocket HTTP 101. The guest recovered the missed Preparing status after reconnect and received Ready and Delivered without refresh. Two guest and three staff order transition frames were observed after Accepted. |
+| Fresh guest access and refresh | PASS | Reception issued through its actual role-scoped API, with HTTP 201. Mobile Chromium exchanged the fresh code once, HTTP 200, and matched the room 105 stay after refresh. QR decode, download and clipboard controls were previously verified on room 204. |
+| Guest repair and maintenance completion | PASS | Actual Groq tool execution persisted one request and matching task. The maintenance role completed it. The guest auto-refetched the completion after receiving a task event. Room readiness stayed unchanged until checkout. |
+| Itemized billing and checkout | PASS | The invoice had a ₹10,500 room-night line and one ₹1,090 delivered-order line. `manual_demo` settled ₹11,590. Normal checkout returned HTTP 200, revoked three guest sessions, and set the room to dirty. The verified guest profile returned HTTP 401 and the turnover task was present. |
+| Physical iPhone and group room-by-room checkout | NOT TESTED | The guest retest used Chromium mobile emulation. No new group was confirmed to exercise both room checkouts. |
+
+[Live kitchen queue](screenshots/stabilization/kitchen.jpg) · [Live guest order](screenshots/stabilization/guest-order.jpg) · [Room QR panel](screenshots/stabilization/reception-qr.png) · [GitHub Actions](https://github.com/26rao/stayOS/actions/runs/50820928685)
+
+The December 21 retest reproduced QA-002. The hosted availability API returned HTTP 200 and offered three rooms for a past arrival. A reversed date range returned HTTP 400. The release candidate uses the same hotel-local date validation for availability, options, single booking, and group checkout. Replays can return an already committed booking. The booking form applies the property-local date minimum and requires departure at least one day later. The matrix records the most recent hosted result.
+
+The approved selective refresh preserved the room 105 workflow, replaced 119 seed reservations with 120, and retained the other 18. An independent read-only check matched every expected fixture count and found zero overlaps, stock violations, order total mismatches, or recreated invoice and payment mismatches. [Scope, counts and restore evidence](controlled-demo-reset.md)

@@ -391,6 +391,9 @@ def test_agent_security_invalid_args_injection_unauthorized_budget_timeout_and_p
         g_hdr = {"Authorization": f"Bearer {ids['guest_token']}"}
         own_hdr = {"Authorization": f"Bearer {_make_jwt(priv, sub=str(ids['owner_a_uid']))}"}
 
+        arrival = datetime.now(timezone.utc).date() + timedelta(days=2)
+        departure = arrival + timedelta(days=2)
+
         # 1. Public booking assistant separate permission scope (cannot access guest tools!)
         pub_unauth = client.post(
             "/api/v1/public/banyan-t13/assistant/messages",
@@ -404,7 +407,7 @@ def test_agent_security_invalid_args_injection_unauthorized_budget_timeout_and_p
         guest_unauth = client.post(
             "/api/v1/guest/assistant/messages",
             headers=g_hdr,
-            json={"message": "Please book a room from 2026-12-20 to 2026-12-22"},
+            json={"message": f"Please book a room from {arrival} to {departure}"},
         )
         assert guest_unauth.status_code == 200
         assert guest_unauth.json()["tool_results"][0]["status"] == "unauthorized"
@@ -420,7 +423,7 @@ def test_agent_security_invalid_args_injection_unauthorized_budget_timeout_and_p
         pub_prep = client.post(
             "/api/v1/public/banyan-t13/assistant/messages",
             json={
-                "message": "Book room 102 from 2026-12-20 to 2026-12-22 for 2 guests name Vikram Seth, email vikram@example.com",
+                "message": f"Book room 102 from {arrival} to {departure} for 2 guests name Vikram Seth, email vikram@example.com",
             },
         )
         assert pub_prep.status_code == 200

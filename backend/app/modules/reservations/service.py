@@ -4,7 +4,8 @@ import hashlib
 import json
 import secrets
 import uuid
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Date, func, select
 from sqlalchemy.exc import IntegrityError
@@ -46,6 +47,14 @@ def _get_active_hotel_by_slug(session: Session, slug: str) -> Hotel:
     if hotel is None:
         raise AppError(404, "not_found", "Hotel not found")
     return hotel
+
+
+def _validate_public_booking_dates(hotel: Hotel, arrival: date, departure: date) -> tuple[int, date]:
+    nights = _validate_dates(arrival, departure, hotel.max_stay_nights)
+    today = datetime.now(ZoneInfo(hotel.timezone)).date()
+    if arrival < today:
+        raise AppError(400, "past_arrival", "Choose an arrival on or after today at the hotel")
+    return nights, today
 
 
 def hotel_rooms(hotel_id: uuid.UUID):
@@ -166,7 +175,7 @@ def get_public_availability(
     if guests < 1:
         raise AppError(400, "invalid_guests", "guests must be at least 1")
     hotel = _get_active_hotel_by_slug(session, slug)
-    nights = _validate_dates(arrival_date, departure_date, hotel.max_stay_nights)
+    nights, _ = _validate_public_booking_dates(hotel, arrival_date, departure_date)
 
     overlapping_room_ids = blocking_reservations(hotel.id, arrival_date, departure_date).with_only_columns(Reservation.room_id)
 
@@ -272,7 +281,7 @@ def create_public_reservation(
         if replayed is not None:
             return replayed, True
 
-    _validate_dates(payload.arrival_date, payload.departure_date, hotel.max_stay_nights)
+    _validate_public_booking_dates(hotel, payload.arrival_date, payload.departure_date)
     room_row = session.execute(
         select(Room, RoomType)
         .join(

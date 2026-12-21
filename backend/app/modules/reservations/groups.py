@@ -5,8 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -22,7 +20,7 @@ from app.modules.reservations.schemas import BookingRoomSelection, GroupReservat
 from app.modules.reservations.service import (
     _get_active_hotel_by_slug,
     _to_public_out,
-    _validate_dates,
+    _validate_public_booking_dates,
     blocking_reservations,
     hotel_rooms,
 )
@@ -98,9 +96,7 @@ def create_group_reservation(
     if bed_requests:
         # Serialize shared bed inventory before acquiring any room locks.
         hotel = session.scalars(select(Hotel).where(Hotel.id == hotel.id).with_for_update().execution_options(populate_existing=True)).one()
-    _validate_dates(payload.arrival_date, payload.departure_date, hotel.max_stay_nights)
-    if payload.arrival_date < datetime.now(ZoneInfo(hotel.timezone)).date():
-        raise AppError(400, "past_arrival", "Choose an arrival on or after today at the hotel")
+    _validate_public_booking_dates(hotel, payload.arrival_date, payload.departure_date)
 
     # Keep the same room lock used by single bookings, with a global order across groups.
     catalog = {room.id: (room, category) for room, category in session.execute(

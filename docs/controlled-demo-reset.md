@@ -1,12 +1,12 @@
 # Controlled Banyan demo reset proposal
 
-**Approval pending.** The rehearsal restored the verified demo archive into a new schema on the isolated test project. The live `stayos-dev` database was read only for backup and inspection. No hosted reset ran.
+**Completed December 21, 2026.** After room 105 passed hosted checkout and session revocation, the approved refresh committed the exact row counts below in one tenant-scoped transaction. It replaced 119 fixture reservations with 120 and retained the other 18, including room 105.
 
 ## Tenant and preservation rules
 
 Target the Supabase DEV project `puqpqecwayuisgrltpur`, hotel slug `banyan-courtyard-demo`, and the deterministic `BANYANP-20261217` seed batch. The rehearsal matched fixture UUIDs derived from the tenant ID and the original seed prefix. It left non-batch reservations and their descendants intact. It also excluded seed reservation `BANYANP-20261217-089` because a payment outside the seed references its invoice. The shared fixture guest is reused in the new batch.
 
-Preserve all 16 reservations outside the proposed deletion, including `STY-EAD09EA8`, `STY-E2DCD68F`, `STY-96F373DF`, and `STY-837DFD47`. Preserve their stays, charges, feedback, staff actions, inventory movements, audit history and credentials. Preserve all six named Supabase users, all 11 property memberships, 12 rooms, room types and rates, catalogue and stock, all knowledge versions, PostgreSQL extensions, Redis, and the four QStash schedules.
+Preserve all 18 reservations outside the proposed deletion, including `STY-EAD09EA8`, `STY-E2DCD68F`, `STY-96F373DF`, `STY-837DFD47`, and the room 105 reproduction `STY-D7388D93`. Preserve their stays, charges, feedback, staff actions, inventory movements, audit history and credentials. Preserve all six named Supabase users, all 11 property memberships, 12 rooms, room types and rates, catalogue and stock, all knowledge versions, PostgreSQL extensions, Redis, and the four QStash schedules.
 
 | Tenant fixture records | Delete | Recreate |
 | --- | ---: | ---: |
@@ -23,11 +23,13 @@ Preserve all 16 reservations outside the proposed deletion, including `STY-EAD09
 | Feedback | 40 | 40 |
 | Seed notifications | 30 | 30 |
 
-The December 21, 2026 hotel-local rehearsal produced 136 reservations after replacement. It compared fingerprints for non-batch records across 29 tables and verified all preserved booking references and memberships. The first isolated attempt exposed the extra payment dependency. The successful attempt preserved the linked reservation and related records.
+The final rehearsal and hosted transaction started at 137 reservations and produced 138 after replacement. Both verified retained records across 29 tables, the five explicitly protected references, all 11 memberships, and the reservation linked to an outside-batch payment. The hosted result had six active stays and one ready arrival on the hotel-local date. There were zero overlapping live reservations, conflicting active stays, negative stock entries, and recreated invoice total mismatches.
+
+The independent read-only check found 97 guests, 93 stays, 24 menu items, 30 stock items, 109 orders, 55 service requests, 58 tasks, 93 invoices, 87 payments, 40 feedback records, 92 notifications, and eight active knowledge documents. It matched all 120 canonical reservation IDs and the full fixture manifest. No stay chronology, order total, fixture invoice, or captured-payment mismatch was found. Alembic remains at `0015`.
 
 ## Backup and execution gate
 
-- `stayos-dev-banyan-20261221T135109Z.dump` is in the operator's private StayOS backup directory. It was captured after the approved room 204 checkout and v4 policy activation. It contains 29 public table data sections and omits Supabase Auth and guest credential data. The reset candidates had zero guest credential records. The custom archive was readable with `pg_restore`, restored into an isolated scratch schema, and produced the counts above. The archive is neither committed nor published.
-- SHA-256 is `c6d76f383f63b280cc922fe31411d8151df96213cfe717323164a1c226948732`.
+- The fresh pre-change backup `stayos-dev-banyan-20261221T143743Z.dump` is in the operator's private StayOS backup directory. It has 29 public table data sections covering the affected operational records. The reset candidates had zero guest credential records. The archive restored into a scratch schema in the separate TEST database, where the exact refresh was rehearsed. The archive stays private.
+- Verified SHA-256 is `0bc906c90bf809f65be032076aed4566cc5f990d76c4be193a60fc78fff3011b`.
 - Before a hosted apply, refresh and restore-test the backup if the tenant has changed. Recalculate the exact deletion manifest and reject extra dependencies or tally drift. Anchor the fixture schedule to the hotel's `Asia/Kolkata` date, avoid preserved reservations and unavailable rooms, and report any capacity shortfall before writing.
-- Request separate approval for the refreshed manifest. Perform the tenant-scoped replacement in one transaction and verify preserved fingerprints, protected references, invoice totals and booking exclusion constraints. The legacy hotel-wide reset helper deletes memberships and cannot be used for this plan.
+- Obtain fresh approval if counts or preservation scope change. Perform the tenant-scoped replacement in one transaction and verify preserved fingerprints, protected references, invoice totals and booking exclusion constraints. The legacy hotel-wide reset helper deletes memberships and cannot be used for this plan.

@@ -5,6 +5,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import jwt
 import pytest
@@ -155,16 +156,20 @@ def test_availability_booking_adjacent_overlap_snapshot_idempotency_and_cancel(
     app.dependency_overrides[get_db] = _override_db
     try:
         client = TestClient(app)
+        today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        arrival = today + timedelta(days=2)
+        departure = arrival + timedelta(days=2)
+        public_path = "/api/v1/public/banyan-t04"
 
         # 1. Availability excludes out_of_service room 102 and respects capacity
         avail = client.get(
-            "/api/v1/public/banyan-t04/availability?arrival=2026-12-20&departure=2026-12-22&guests=2"
+            f"{public_path}/availability?arrival={arrival}&departure={departure}&guests=2"
         )
         assert avail.status_code == 200
         assert [r["room_number"] for r in avail.json()["available_rooms"]] == ["101"]
 
         avail_3 = client.get(
-            "/api/v1/public/banyan-t04/availability?arrival=2026-12-20&departure=2026-12-22&guests=3"
+            f"{public_path}/availability?arrival={arrival}&departure={departure}&guests=3"
         )
         assert avail_3.status_code == 200
         assert avail_3.json()["available_rooms"] == []
@@ -172,12 +177,25 @@ def test_availability_booking_adjacent_overlap_snapshot_idempotency_and_cancel(
         # 2. Idempotent booking: retry with same key does not duplicate; different payload -> 409
         payload_1 = {
             "room_id": str(ids["room_101_id"]),
-            "arrival_date": "2026-12-20",
-            "departure_date": "2026-12-22",
+            "arrival_date": arrival.isoformat(),
+            "departure_date": departure.isoformat(),
             "guests": 2,
             "guest_name": "Asha Rao",
             "guest_email": "asha@example.com",
         }
+        past = today - timedelta(days=1)
+        for route in ("availability", "booking-options"):
+            denied = client.get(f"{public_path}/{route}?arrival={past}&departure={departure}&guests=2")
+            assert denied.status_code == 400
+            assert denied.json()["code"] == "past_arrival"
+        denied_booking = client.post(
+            f"{public_path}/reservations",
+            headers={"Idempotency-Key": "past-arrival"},
+            json={**payload_1, "arrival_date": past.isoformat()},
+        )
+        assert denied_booking.status_code == 400
+        assert denied_booking.json()["code"] == "past_arrival"
+        assert client.get(f"{public_path}/availability?arrival={today}&departure={departure}&guests=2").status_code == 200
         r1 = client.post(
             "/api/v1/public/banyan-t04/reservations",
             headers={"Idempotency-Key": "idem-booking-1"},
@@ -211,14 +229,14 @@ def test_availability_booking_adjacent_overlap_snapshot_idempotency_and_cancel(
             headers={"Idempotency-Key": "idem-overlap"},
             json={
                 **payload_1,
-                "arrival_date": "2026-12-21",
-                "departure_date": "2026-12-23",
+                "arrival_date": (arrival + timedelta(days=1)).isoformat(),
+                "departure_date": (departure + timedelta(days=1)).isoformat(),
             },
         )
         assert overlap.status_code == 409
         assert overlap.json()["code"] == "room_unavailable"
 
-        # 4. Adjacent booking accepted (half-open [20,22) and [22,24))
+        # 4. Adjacent booking starts on the first reservation's departure date
         # Also test rate snapshot immutability after changing room_type rate
         with SessionLocal() as session:
             rt = session.get(RoomType, ids["rt_std_id"])
@@ -231,8 +249,8 @@ def test_availability_booking_adjacent_overlap_snapshot_idempotency_and_cancel(
             headers={"Idempotency-Key": "idem-adjacent"},
             json={
                 **payload_1,
-                "arrival_date": "2026-12-22",
-                "departure_date": "2026-12-24",
+                "arrival_date": departure.isoformat(),
+                "departure_date": (departure + timedelta(days=2)).isoformat(),
                 "guest_name": "Vikram Mehta",
             },
         )
@@ -284,9 +302,9 @@ def test_availability_booking_adjacent_overlap_snapshot_idempotency_and_cancel(
             == 409
         )
 
-        # Dates 2026-12-20..22 are free again and rebookable
+        # The cancelled reservation's dates are free again and rebookable
         reavail = client.get(
-            "/api/v1/public/banyan-t04/availability?arrival=2026-12-20&departure=2026-12-22&guests=2"
+            f"{public_path}/availability?arrival={arrival}&departure={departure}&guests=2"
         )
         assert [r["room_number"] for r in reavail.json()["available_rooms"]] == ["101"]
 

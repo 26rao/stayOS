@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 754" role="img" aria-labelledby="title desc">
   <title id="title">StayOS hosted architecture</title>
-  <desc id="desc">Vercel serves the StayOS Next.js portals and the same-origin guest HTTP gateway. Supabase Auth verifies staff identities. Render hosts FastAPI, hotel services, WebSockets, LangGraph and FastEmbed. Supabase Postgres provides transactions and hybrid retrieval. Upstash Redis carries event notifications and single-use guest WebSocket tickets. QStash sends signed scheduled callbacks to Render. Groq runs model inference.</desc>
+  <desc id="desc">Vercel serves the Next.js portals and the same-origin guest HTTP gateway. Supabase Auth provides staff identities. Render hosts FastAPI, WebSockets, LangGraph and FastEmbed. Supabase Postgres provides transactions, the outbox, pgvector and full-text retrieval. Upstash Redis carries event notifications and guest WebSocket tickets. QStash sends signed scheduled callbacks to Render. Groq runs model inference. Celery and Beat are an optional local development alternative.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
       <path fill="#8BACAB" d="M0 0 10 5 0 10Z"/>
@@ -98,5 +98,6 @@
   <text x="928" y="640" class="body">Answers and tool selection</text>
   <text x="928" y="664" class="small">Validation and execution stay in StayOS</text>
 
-  <text x="52" y="726" class="small">A permanent room QR identifies the room. A one-time code starts the guest session.</text>
+  <text x="52" y="726" class="small">Guests use a room QR and a separate one-time code.</text>
+  <text x="1228" y="726" class="small" text-anchor="end">Local development can use Docker Compose and optional Celery + Beat.</text>
 </svg>

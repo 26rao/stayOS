@@ -74,7 +74,7 @@ Validate that `--inspect` shows six active stays, the expected operation counts,
 
 ## Day-of-demo arrival
 
-The hosted history is already seeded. Check for an eligible arrival using the property's current time zone before starting a desk walkthrough. Run the read-only plan from `backend` with `DATABASE_URL` set to the approved demo database.
+The hosted history is already seeded. A walkthrough needs only one eligible arrival, which the planner finds using hotel-local time. Run the read-only plan from `backend` with `DATABASE_URL` set to the approved demo database. [Controlled data refresh](controlled-demo-reset.md)
 
 ```powershell
 .\.venv\Scripts\python.exe -m app.db.premium_demo_journey

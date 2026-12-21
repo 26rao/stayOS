@@ -1,5 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
 
+test("limits arrival to the hotel date and checkout to the following day", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-21T20:00:00Z"));
+  await page.route("**/api/v1/public/*/availability?**", (route) => route.fulfill({
+    json: { hotel_name: "The Banyan Courtyard", timezone: "Asia/Kolkata", available_rooms: [] },
+  }));
+  await page.route("**/api/v1/public/*/booking-options?**", (route) => route.fulfill({ json: { options: [] } }));
+  await page.goto("/booking/banyan-courtyard-demo");
+  const arrival = page.getByLabel("Check-in", { exact: true });
+  const departure = page.getByLabel("Check-out", { exact: true });
+  await expect(arrival).toHaveAttribute("min", "2026-12-22");
+  await arrival.fill("2026-12-21");
+  await expect.poll(() => arrival.evaluate((input: HTMLInputElement) => input.validity.rangeUnderflow)).toBe(true);
+  await arrival.fill("2026-12-22");
+  await expect(departure).toHaveAttribute("min", "2026-12-23");
+  await departure.fill("2026-12-22");
+  await expect.poll(() => departure.evaluate((input: HTMLInputElement) => input.validity.rangeUnderflow)).toBe(true);
+});
+
 const slug = "banyan-courtyard-demo";
 const firstDate = "2027-02-10";
 const endDate = "2027-02-12";

@@ -252,7 +252,9 @@ def test_security_headers_redacted_logs_cors_rate_limits_and_csrf(
         assert ok_csrf.status_code == 201
 
         # Rate limits across public, auth, and AI buckets return 429 + Retry-After
-        avail_url = "/api/v1/public/hardening-demo/availability?arrival=2026-12-20&departure=2026-12-22&guests=1"
+        arrival = datetime.now(timezone.utc).date() + timedelta(days=2)
+        departure = arrival + timedelta(days=2)
+        avail_url = f"/api/v1/public/hardening-demo/availability?arrival={arrival}&departure={departure}&guests=1"
         assert client.get(avail_url).status_code == 200
         assert client.get(avail_url).status_code == 200
         rl_pub = client.get(avail_url)
