@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AuthenticatedShell } from "@/components/shell/AuthenticatedShell";
 import { IconUtensils } from "@/components/ui/icons";
@@ -37,6 +37,37 @@ interface Order {
   total_paise: number;
   items: OrderItem[];
   created_at: string;
+}
+
+interface OrderPage {
+  items: Order[];
+  total: number;
+}
+
+interface QueueSnapshot {
+  hotelId: string;
+  active: Order[] | null;
+  history: Order[] | null;
+}
+
+function isClosed(order: Order) {
+  return order.status === "delivered" || order.status === "cancelled";
+}
+
+async function loadActiveOrders(path: string, signal: AbortSignal) {
+  const orders = new Map<string, Order>();
+  let offset = 0;
+  let total = 0;
+  do {
+    const page = await apiFetch<OrderPage>(`${path}?scope=active&limit=100&offset=${offset}`, { signal });
+    for (const order of page.items) {
+      if (!isClosed(order)) orders.set(order.id, order);
+    }
+    if (!page.items.length) break;
+    offset += page.items.length;
+    total = page.total;
+  } while (offset < total);
+  return [...orders.values()];
 }
 
 const LANES: { label: string; statuses: Order["status"][] }[] = [
@@ -87,11 +118,15 @@ export default function KitchenQueuePage() {
   const hotelId = activeMembership?.hotel_id ?? "";
   const now = useMinuteClock();
 
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [snapshot, setSnapshot] = useState<QueueSnapshot | null>(null);
+  const pendingLoad = useRef<AbortController | null>(null);
+  const currentHotel = useRef(hotelId);
+  currentHotel.current = hotelId;
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const queue = snapshot?.hotelId === hotelId ? snapshot : null;
 
   const canTransition =
     activeRole !== null &&
@@ -99,26 +134,34 @@ export default function KitchenQueuePage() {
 
   const loadOrders = useCallback(async (targetHotelId: string) => {
     if (!targetHotelId) return;
-    setError(null);
-    try {
-      const res = await apiFetch<{ items: Order[] }>(
-        `/api/v1/hotels/${targetHotelId}/orders?limit=100`,
-      );
-      setOrders(res.items);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load orders");
-    } finally {
-      setLoading(false);
-    }
+    pendingLoad.current?.abort();
+    const controller = new AbortController();
+    pendingLoad.current = controller;
+    const path = `/api/v1/hotels/${targetHotelId}/orders`;
+    const [active, history] = await Promise.allSettled([
+      loadActiveOrders(path, controller.signal),
+      apiFetch<OrderPage>(`${path}?scope=history&limit=30`, { signal: controller.signal }),
+    ]);
+    if (controller.signal.aborted) return;
+
+    setSnapshot((previous) => {
+      const last = previous?.hotelId === targetHotelId ? previous : null;
+      return {
+        hotelId: targetHotelId,
+        active: active.status === "fulfilled" ? active.value : last?.active ?? null,
+        history: history.status === "fulfilled" ? history.value.items.filter(isClosed) : last?.history ?? null,
+      };
+    });
+    const failed = [active.status === "rejected" ? "active tickets" : null,
+      history.status === "rejected" ? "recent history" : null].filter(Boolean);
+    setLoadError(failed.length ? `Could not refresh ${failed.join(" and ")}. Retry to update the queue.` : null);
   }, []);
 
   useEffect(() => {
-    if (!hotelId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
+    setLoadError(null);
+    setActionError(null);
     void loadOrders(hotelId);
+    return () => pendingLoad.current?.abort();
   }, [hotelId, loadOrders]);
 
   const syncKitchen = useCallback(async () => {
@@ -136,7 +179,7 @@ export default function KitchenQueuePage() {
 
   async function handleTransition(orderId: string, targetStatus: string) {
     if (!hotelId) return;
-    setError(null);
+    setActionError(null);
     try {
       const updated = await apiFetch<Order>(
         `/api/v1/hotels/${hotelId}/orders/${orderId}/transition`,
@@ -145,22 +188,26 @@ export default function KitchenQueuePage() {
           body: JSON.stringify({ target_status: targetStatus }),
         },
       );
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      if (currentHotel.current !== hotelId || pendingLoad.current?.signal.aborted) return;
+      setSnapshot((previous) => {
+        if (previous?.hotelId !== hotelId || !previous.active?.some((o) => o.id === orderId)) return previous;
+        return {
+          ...previous,
+          active: previous.active.flatMap((o) => o.id === orderId ? (isClosed(updated) ? [] : [updated]) : [o]),
+          history: isClosed(updated) ? [updated, ...(previous.history ?? []).filter((o) => o.id !== orderId)] : previous.history,
+        };
+      });
+      await loadOrders(hotelId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update order");
+      if (currentHotel.current === hotelId) setActionError(err instanceof Error ? err.message : "Could not update order");
     }
   }
 
-  const queueCounts = useMemo(
-    () => ({
-      placed: orders.filter((o) => o.status === "placed").length,
-      preparing: orders.filter(
-        (o) => o.status === "accepted" || o.status === "preparing",
-      ).length,
-      ready: orders.filter((o) => o.status === "ready").length,
-    }),
-    [orders],
-  );
+  const activeOrders = queue?.active;
+  const historyOrders = queue?.history;
+  const orders = [...new Map([...(activeOrders ?? []), ...(historyOrders ?? [])].map((o) => [o.id, o])).values()];
+  const count = (...statuses: Order["status"][]) => activeOrders ? orders.filter((o) => statuses.includes(o.status)).length : "—";
+  const loading = !queue && !loadError;
 
   const visibleOrders = orders.filter((o) => {
     if (statusFilter && o.status !== statusFilter) return false;
@@ -187,30 +234,31 @@ export default function KitchenQueuePage() {
       }
     >
       <div className="space-y-5">
-        {error && (
+        {loadError && (
           <ErrorBanner
-            message={error}
+            message={loadError}
             onRetry={() => void loadOrders(hotelId)}
           />
         )}
+        {actionError && <ErrorBanner message={actionError} />}
 
         <section className="grid grid-cols-3 gap-3">
           <Card className="p-4">
             <p className="text-xs text-ink-muted">Incoming Tickets</p>
             <p className="mt-1 text-xl font-semibold text-ink">
-              {queueCounts.placed}
+              {count("placed")}
             </p>
           </Card>
           <Card className="p-4">
             <p className="text-xs text-ink-muted">In Preparation</p>
             <p className="mt-1 text-xl font-semibold text-amber-800">
-              {queueCounts.preparing}
+              {count("accepted", "preparing")}
             </p>
           </Card>
           <Card className="p-4">
             <p className="text-xs text-ink-muted">Ready for Runner</p>
             <p className="mt-1 text-xl font-semibold text-forest">
-              {queueCounts.ready}
+              {count("ready")}
             </p>
           </Card>
         </section>
@@ -255,7 +303,7 @@ export default function KitchenQueuePage() {
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
-        ) : visibleOrders.length === 0 ? (
+        ) : visibleOrders.length === 0 && !loadError ? (
           <EmptyState
             icon={<IconUtensils className="h-5 w-5" />}
             title="Kitchen queue is clear"
@@ -263,7 +311,8 @@ export default function KitchenQueuePage() {
           />
         ) : (
           <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {LANES.filter((lane) => !statusFilter || lane.statuses.some((status) => status === statusFilter)).map((lane) => {
+            {LANES.filter((lane) => (!statusFilter || lane.statuses.some((status) => status === statusFilter))
+              && (lane.statuses.includes("delivered") ? historyOrders : activeOrders)).map((lane) => {
               const history = lane.statuses.includes("delivered");
               const direction = history ? -1 : 1;
               const tickets = visibleOrders.filter((order) => lane.statuses.includes(order.status));

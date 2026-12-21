@@ -336,3 +336,9 @@ Room 204's tested stay is now closed. For an independent iPhone retest, receptio
 The private backup, dependency guard and exact isolated row counts are documented in the [controlled reset proposal](controlled-demo-reset.md). The hosted workflow created no extra reservation and made no real payment. The hosted reset remains unapproved and unexecuted.
 
 Final main commit `b7deaa7` passed both GitHub Actions jobs after two old fixture assertions were aligned with the canonical property name. The full local Playwright suite passed 16 checks. Vercel reported a successful production deployment. Render's unchanged backend returned ready with PostgreSQL, Redis and the required extensions. The approved CORS origin passed and a foreign origin was denied. All four QStash schedules were present, with HTTP 200 recorded in the recent sample for outbox, overdue tasks and low-stock delivery. [Final CI](https://github.com/26rao/stayOS/actions/runs/50815355444) · [Vercel](https://vercel.com/nehas-projects-c2f830a6/stay-os/5PDzBHnzVAVhVMqpwB79L5L7Jx46)
+
+## Final stabilization · room 105 kitchen queue
+
+The reported room 105 order was the 108th result in the kitchen API's oldest-first order. The actual authenticated kitchen API returned HTTP 200 for the unscoped first page, the second page, and the server-side Placed filter. The first page did not contain the order. The other two did. The dashboard only requested the first unscoped page, then applied Placed locally, with zero incoming tickets. The tenant/stay joins, three order items, stock movements, and processed outbox event were verified read-only before any authorized mutation.
+
+The fix reads a complete paginated active snapshot and separately requests recent closed orders. It does not use queued WebSocket payloads as the source of order details. A failed fetch is distinguishable from a successful empty snapshot.

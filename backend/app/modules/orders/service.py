@@ -376,18 +376,22 @@ def list_hotel_orders(
     *,
     hotel_id: uuid.UUID,
     status_filter: str | None = None,
+    scope: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> OrderListResponse:
     base_stmt = select(Order).where(Order.hotel_id == hotel_id)
+    if scope == "active":
+        base_stmt = base_stmt.where(Order.status.in_(("placed", "accepted", "preparing", "ready")))
+    elif scope == "history":
+        base_stmt = base_stmt.where(Order.status.in_(("delivered", "cancelled")))
     if status_filter is not None:
         base_stmt = base_stmt.where(Order.status == status_filter)
     total = (
         session.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0
     )
-    orders = session.scalars(
-        base_stmt.order_by(Order.created_at.asc()).limit(limit).offset(offset)
-    ).all()
+    sort_key = (Order.created_at.desc(), Order.id.desc()) if scope == "history" else (Order.created_at.asc(), Order.id.asc())
+    orders = session.scalars(base_stmt.order_by(*sort_key).limit(limit).offset(offset)).all()
     return OrderListResponse(
         items=_hydrate_orders(session, hotel_id=hotel_id, orders=list(orders)),
         total=total,

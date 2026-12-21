@@ -351,6 +351,24 @@ def test_room_service_validation_stock_idempotency_and_state_machine(
         assert guest_orders.status_code == 200
         assert guest_orders.json()["items"][0]["total_paise"] == 25000
 
+        # A full page of older closed orders used to hide the new Placed order.
+        with SessionLocal() as session:
+            current = session.get(Order, uuid.UUID(order_1_id))
+            session.add_all([
+                Order(hotel_id=current.hotel_id, stay_id=current.stay_id, status="delivered",
+                      total_paise=15000, created_at=current.created_at - timedelta(minutes=i + 1))
+                for i in range(100)
+            ])
+            session.commit()
+
+        kitchen_orders = f"/api/v1/hotels/{ids['hotel_a_id']}/orders"
+        old_page = client.get(kitchen_orders, headers=kit_hdr, params={"limit": 100}).json()
+        assert old_page["total"] == 101 and all(row["id"] != order_1_id for row in old_page["items"])
+        active = client.get(kitchen_orders, headers=kit_hdr, params={"scope": "active"})
+        assert active.status_code == 200 and active.json()["total"] == 1
+        assert [row["id"] for row in active.json()["items"]] == [order_1_id]
+        assert client.get(kitchen_orders, headers=oth_hdr, params={"scope": "active"}).status_code == 404
+
         # 6. Transitions, permissions, invalid transitions, and cancellation stock restoration
         # Housekeeping cannot transition (403); Hotel B owner gets 404
         assert (
@@ -399,6 +417,11 @@ def test_room_service_validation_stock_idempotency_and_state_machine(
                     ).status_code
                     == 409
                 )
+
+        assert client.get(kitchen_orders, headers=kit_hdr, params={"scope": "active"}).json()["total"] == 0
+        history = client.get(kitchen_orders, headers=kit_hdr, params={"scope": "history", "limit": 1})
+        assert history.status_code == 200 and history.json()["total"] == 101
+        assert history.json()["items"][0]["id"] == order_1_id
 
         # Place second order and cancel while 'accepted' -> restores stock exactly once
         o2 = client.post(

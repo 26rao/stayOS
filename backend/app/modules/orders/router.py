@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query, status
 from fastapi.responses import JSONResponse
@@ -80,6 +81,7 @@ def get_guest_orders(
 @router.get("/hotels/{hotel_id}/orders", response_model=OrderListResponse)
 def get_hotel_orders(
     order_status: OrderStatusLiteral | None = Query(default=None, alias="status"),
+    scope: Literal["active", "history"] | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     ctx: HotelContext = Depends(require_hotel_membership()),
@@ -89,6 +91,7 @@ def get_hotel_orders(
         db,
         hotel_id=ctx.hotel_id,
         status_filter=order_status,
+        scope=scope,
         limit=limit,
         offset=offset,
     )
