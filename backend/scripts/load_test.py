@@ -188,6 +188,14 @@ def run_concurrency_load_test(engine, *, concurrency: int = 8) -> dict[str, Any]
                     "guest_name": f"Racer {idx}",
                 },
             )
+            if r.status_code != 201:
+                print(
+                    f"Booking racer {idx}: "
+                    f"status={r.status_code}, "
+                    f"response={r.text}",
+                    flush=True,
+                )
+
             return r.status_code, (time.perf_counter() - t0) * 1000.0
 
         def _order_race_worker(idx: int) -> tuple[int, float]:
