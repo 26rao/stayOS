@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { Badge, Button, Card } from "@/components/ui/primitives";
+import { Badge, Button } from "@/components/ui/primitives";
 
 export interface IssuedCredential {
   credential: string;
@@ -30,6 +30,21 @@ interface GuestAccessProps {
 
 export function GuestAccessPanel({ room, bookingReference, hotelName, timeZone, now, qr, credential, busy, error, onIssue, onLoadQr, onClose }: GuestAccessProps) {
   const [notice, setNotice] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    const opener = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    element.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      element.close();
+      document.body.style.overflow = previousOverflow;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
   const qrImage = qr ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.svg)}` : undefined;
   const portalUrl = qr?.access_url ?? credential?.access_url;
   const expired = credential ? Date.parse(credential.expires_at) <= now : false;
@@ -60,18 +75,20 @@ export function GuestAccessPanel({ room, bookingReference, hotelName, timeZone, 
     }
   }
 
-  return (
-    <Card className="border-forest/20 bg-forest-soft p-4 sm:p-5" aria-label="Guest access">
+  return (<>
+    <dialog ref={dialog} aria-labelledby={title}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      className="fixed inset-x-0 bottom-0 top-auto mx-auto mb-0 mt-auto max-h-[90dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-panel border border-forest/20 bg-forest-soft p-4 text-ink shadow-xl backdrop:bg-ink/55 sm:inset-0 sm:m-auto sm:max-h-[calc(100dvh-3rem)] sm:w-[min(calc(100%-3rem),40rem)] sm:max-w-2xl sm:rounded-panel sm:p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <Badge variant="success">Checked in</Badge>
-          <h2 className="mt-2 text-lg font-semibold text-forest">Guest access · Room {room}</h2>
-          <p className="mt-1 text-sm text-ink-muted">Ask the guest to scan the room QR in their browser. Hand them the latest one-time code separately.</p>
+          <h2 id={title} className="mt-2 text-lg font-semibold text-forest">Guest access · Room {room}</h2>
+          <p className="mt-1 text-sm text-ink-muted">Ask the guest to scan the QR or open the portal link, then enter the latest one-time code. The booking reference is for reception.</p>
         </div>
         <Button type="button" size="sm" variant="secondary" onClick={onClose}>Close</Button>
       </div>
       <p className="mt-3 text-sm text-ink-muted">Booking reference <span className="font-semibold text-ink">{bookingReference}</span></p>
-      <div className="mt-4 flex flex-wrap items-start gap-5">
+      <div className="mt-4 grid items-start gap-5 sm:grid-cols-[auto_minmax(0,1fr)]">
         <div className="grid justify-items-start gap-2">
           {qrImage ? (
             <>
@@ -99,11 +116,12 @@ export function GuestAccessPanel({ room, bookingReference, hotelName, timeZone, 
           </div>
           {portalUrl && <a href={portalUrl} className="block break-all text-xs text-forest underline">{portalUrl}</a>}
           <p className="text-xs text-ink-muted">Reissuing replaces unused codes. Existing signed-in guest sessions last until checkout or expiry.</p>
-          {(busy || notice) && <p role="status" className="text-xs text-forest">{busy ? "Preparing guest access…" : notice}</p>}
+          {(busy || notice) && <p role="status" className="text-xs text-forest">{busy ? (qr ? "Generating a new access code…" : "Preparing guest access…") : notice}</p>}
           {error && <p role="alert" className="text-sm text-[#773631]">{error}</p>}
         </div>
       </div>
-      {qrImage && (
+    </dialog>
+    {qrImage && (
         <article className="print-document hidden max-w-md break-inside-avoid px-10 py-8 text-center text-ink print:block" aria-label="Printable room card">
           <p className="text-sm font-semibold uppercase tracking-widest text-gold-ink">{hotelName}</p>
           <h2 className="mt-3 text-3xl font-semibold text-forest">Welcome to your stay</h2>
@@ -114,7 +132,6 @@ export function GuestAccessPanel({ room, bookingReference, hotelName, timeZone, 
           <p className="mt-4 text-sm">No app download required. Enter the one-time access code from reception after scanning.</p>
           <p className="mt-4 text-xs text-ink-muted">Powered by StayOS.</p>
         </article>
-      )}
-    </Card>
-  );
+    )}
+  </>);
 }

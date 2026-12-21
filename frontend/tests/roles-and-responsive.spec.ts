@@ -368,7 +368,8 @@ test("front-desk timeline shows half-open stays and opens guest access after che
   const checkInError = page.getByRole("alert").filter({ hasText: "Room 201 is dirty" });
   await expect(checkInError).toContainText("Ask housekeeping or maintenance");
   await page.getByRole("row", { name: /PW-DESK-TODAY/ }).getByRole("button", { name: "Check in" }).click();
-  const access = page.getByLabel("Guest access", { exact: true });
+  const access = page.getByRole("dialog", { name: "Guest access · Room 201" });
+  await expect(access).toBeInViewport();
   await expect(access.getByText("synthetic-code-1")).toBeVisible();
   await expect(access.getByRole("img", { name: "QR code for room 201" })).toBeVisible();
   await expect(access.getByRole("link", { name: "Download room QR" })).toHaveAttribute("download", "room-201-qr.svg");
@@ -388,7 +389,7 @@ test("front-desk timeline shows half-open stays and opens guest access after che
   await access.getByRole("button", { name: "Print room card" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-room-card-printed", "true");
   await page.emulateMedia({ media: "print" });
-  const printCard = access.getByRole("article", { name: "Printable room card" });
+  const printCard = page.getByRole("article", { name: "Printable room card" });
   await expect(printCard.getByRole("img", { name: "Guest portal QR for room 201" })).toBeVisible();
   await expect(access.getByText("synthetic-code-1")).toBeHidden();
   await page.emulateMedia({ media: "screen" });
@@ -402,6 +403,16 @@ test("front-desk timeline shows half-open stays and opens guest access after che
   await expect(access.getByText("synthetic-code-4")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.keyboard.press("Escape");
+  await expect(access).toHaveCount(0);
+  const openAccess = page.getByRole("row", { name: /PW-DESK-TODAY/ }).getByRole("button", { name: "Guest access", exact: true });
+  await openAccess.click();
+  await expect(access).toBeInViewport();
+  await expect(access.getByRole("img", { name: "QR code for room 201" })).toBeVisible();
+  await expect(access.getByText("synthetic-code-4", { exact: true })).toHaveCount(0);
+  expect(accessCodes).toBe(4);
+  await access.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(openAccess).toBeFocused();
 });
 
 test("maintenance role lands on Maintenance Queue and cannot view analytics or kitchen", async ({

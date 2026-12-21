@@ -418,7 +418,7 @@ export default function PublicBookingPage() {
         <section aria-labelledby="property-title" className="overflow-hidden rounded-panel border border-border-warm bg-surface">
           <div className={isDemo ? "grid md:grid-cols-[0.9fr_1.1fr]" : ""}>
             <div className="flex flex-col justify-center bg-forest p-6 text-white sm:p-9 lg:p-12">
-              {isDemo && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold">Fictional demo property</p>}
+              {isDemo && <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold">Fictional property</p>}
               <h1 id="property-title" className="mt-3 text-balance font-editorial text-4xl leading-tight tracking-tight sm:text-5xl">
                 {hotelName ? hotelDisplayName(hotelName) : isDemo ? "The Banyan Courtyard" : "Reserve Your Stay"}
               </h1>
@@ -627,7 +627,7 @@ export default function PublicBookingPage() {
                         }`}
                       >
                         {presentation && <span className="relative block aspect-[2/1] shrink-0 bg-forest-soft sm:aspect-auto sm:w-40">
-                          <Image src={presentation.image} alt={`${room.room_type_name} demo illustration`} fill sizes="(min-width: 640px) 160px, 100vw" className="object-cover" />
+                          <Image src={presentation.image} alt={`${room.room_type_name} room illustration`} fill sizes="(min-width: 640px) 160px, 100vw" className="object-cover" />
                         </span>}
                         <div className="flex min-w-0 grow flex-wrap items-start justify-between gap-4 p-4">
                           <label className="flex cursor-pointer items-start gap-3">

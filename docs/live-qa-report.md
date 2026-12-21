@@ -303,3 +303,18 @@ Both CI jobs, Vercel and Render passed. Readiness showed PostgreSQL, pgvector, b
 **Physical walkthrough.** On December 20 hotel-local time, reception can search `STY-96F373DF`, verify room 203 is ready, and select **Check in**. In **Guest access · Room 203**, download the room QR or copy the portal link and copy the separate latest access code. The QR should open `https://stay-os-eight.vercel.app/guest/access?hotel=banyan-courtyard-demo&room=203`. Open it in Safari on the iPhone. Enter the booking reference first to check the explanation, then paste the unused code to open the correct stay. Refresh Safari and check **Live updates**. Stop before using a protected record or forcing check-in if the arrival window has passed. Share support references only for failed attempts. The host had no guest credential records when checked.
 
 **Reset planning.** A read-only `stayos-dev` dry run found 134 reservations, including 120 with the known premium seed marker and 14 outside it. The labeled records link to 80 guests, 90 stays, 106 orders, 50 service requests, 90 invoices, and 40 feedback records. This is an inventory of the candidate batch, rather than an approved deletion list. Preserve `STY-EAD09EA8`, `STY-E2DCD68F`, `STY-96F373DF`, the six named Supabase users, all existing memberships, the property records, and infrastructure. The existing reset helper would delete the hotel and memberships. A recoverable backup, dependency-aware preservation counts, exact recreation counts, isolated rehearsal, and explicit scope approval are pending. The release made one approved confirmed reservation and ordinary assistant audit traces. No reset, guest request, food order, or payment was performed.
+
+## December 21 room 204 retest
+
+`STY-837DFD47` was already checked in to Deluxe room 204 for December 21–24, two guests and ₹16,500. Read-only inspection confirmed the matching active stay. The hosted button fetched the room QR with HTTP 200, but the inline panel rendered from −613 to −224 px relative to a 785 px viewport. Both Supabase password grants and authenticated profiles returned 200 during reproduction. An earlier reported password-grant 400 was not linked to the off-screen panel.
+
+| Check | Result |
+| --- | --- |
+| Room QR and copy controls | Hosted QR HTTP 200, SVG download and both clipboard checks passed. ZXing decoded `https://stay-os-eight.vercel.app/guest/access?hotel=banyan-courtyard-demo&room=204`. |
+| Fresh issuance and exchange | Reception HTTP 201, first exchange HTTP 200 in mobile Chromium emulation, correct reservation/stay/room, and HTTP 200 after refresh. The Secure SameSite=Lax session cookie was HttpOnly. |
+| Negative credential cases | Replaced unused, consumed, expired, wrong-room and wrong-hotel exchanges returned 401. Anonymous profile returned 401. |
+| Authenticated WebSocket | Room 204 received a successful HTTP 101 handshake. Event delivery requires a separate business action. |
+| Owner refresh and knowledge | Real refresh grant and profile HTTP 200. Active v3 was verified. Hybrid retrieval cited contradictory dining hours, and a combined extra-bed-and-price query abstained. |
+| Physical iPhone | Not tested by the assistant. |
+
+The modal regression checks visibility in the viewport after opening and reopening a row, keyboard dismissal, focus restoration and no accidental credential reissue. Printing excludes the access code. The sanitized support reference for the successful exchange is `522b2c35-5c4a-4a55-9a74-26ae5200a849`.

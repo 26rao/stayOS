@@ -216,9 +216,9 @@ export default function StaffReservationsPage() {
     setGuestAccess({ ...access, credential: priorCredential, busy: true, error: undefined });
     const base = "/api/v1/hotels/" + access.hotelId;
     const [qr, credential] = await Promise.allSettled([
-      options.qr ? apiFetch<RoomQr>(base + "/rooms/" + access.roomId + "/qr") : access.qr,
+      options.qr ? apiFetch<RoomQr>(base + "/rooms/" + access.roomId + "/qr", { signal: AbortSignal.timeout(15_000) }) : access.qr,
       options.issue ? apiFetch<IssuedCredential>(base + "/stays/" + access.stayId + "/guest-session", {
-        method: "POST", body: JSON.stringify({ ttl_minutes: 60 }),
+        method: "POST", body: JSON.stringify({ ttl_minutes: 60 }), signal: AbortSignal.timeout(15_000),
       }) : priorCredential,
     ]);
     if (options.issue) issuingAccess.current.delete(access.stayId);
@@ -227,8 +227,11 @@ export default function StaffReservationsPage() {
       ...access, busy: false,
       qr: qr.status === "fulfilled" ? qr.value : access.qr,
       credential: credential.status === "fulfilled" ? credential.value : undefined,
-      error: [qr, credential].flatMap((result) => result.status === "rejected"
-        ? [result.reason instanceof Error ? result.reason.message : "Could not prepare guest access."] : [])
+      error: [qr, credential].flatMap((result, index) => result.status === "rejected" ? [
+        index === 0 ? "Could not load the room QR. Use Load room QR to retry." : "Could not issue an access code.",
+        result.reason instanceof Error ? result.reason.message : null,
+        result.reason instanceof ApiError && result.reason.requestId ? "Support reference: " + result.reason.requestId : null,
+      ].filter(Boolean) : [])
         .concat(options.issue && credential.status === "rejected" ? ["Issue a fresh code before handing one to the guest."] : [])
         .join(" "),
     });

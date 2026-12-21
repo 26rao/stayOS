@@ -54,7 +54,7 @@ export function BookingOptions({ options, selected, selectOption, showImages, im
           {option.rooms.map((room) => {
             const image = showImages ? imageForRoom(room.room_type_name) : undefined;
             return <li key={`${room.room_id}:${room.arrival_date}`} className="flex items-center gap-3 py-2">
-              {image && <Image src={image} alt={`${room.room_type_name} demo illustration`} width={64} height={48}
+              {image && <Image src={image} alt={`${room.room_type_name} room illustration`} width={64} height={48}
                 className="h-12 w-16 shrink-0 rounded-control object-cover" />}
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-ink">{room.room_type_name}</p>

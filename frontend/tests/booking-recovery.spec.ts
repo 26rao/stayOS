@@ -109,7 +109,7 @@ test("groups equivalent rooms and reviews a quantity as one atomic booking", asy
   const grouped = page.getByRole("group", { name: "Choose a room category" });
   await expect(grouped.getByRole("radio")).toHaveCount(2);
   await expect(page.getByRole("heading", { name: "The Banyan Courtyard", exact: true })).toBeVisible();
-  await expect(page.getByText("Fictional demo property", { exact: true })).toBeVisible();
+  await expect(page.getByText("Fictional property", { exact: true })).toBeVisible();
   await expect(grouped.getByText("2 rooms available")).toBeVisible();
   await expect(grouped.getByText(/Room 205|Room 206/)).toHaveCount(0);
   await expect(grouped.getByText("₹7,250")).toBeVisible();
