@@ -76,6 +76,28 @@ uvicorn app.main:app --reload
 
 In a second terminal, run `npm ci` and `npm run dev` from `frontend`. Open [localhost:3000](http://localhost:3000). Use a separate `TEST_DATABASE_URL` for PostgreSQL tests.
 
+## Demo Access
+
+[Explore StayOS](https://stay-os-eight.vercel.app/) · [Staff Login](https://stay-os-eight.vercel.app/login)
+
+StayOS provides six role-specific workspaces for a simulated boutique hotel.
+
+| Role | Demo account |
+|---|---|
+| Owner | `owner@stayos.example` |
+| Manager | `manager@stayos.example` |
+| Reception | `reception@stayos.example` |
+| Kitchen | `kitchen@stayos.example` |
+| Housekeeping | `housekeeping@stayos.example` |
+| Maintenance | `maintenance@stayos.example` |
+
+Demo credentials are available upon request.
+
+Public room booking and the booking assistant can be explored without authentication.
+
+All hotel records are synthetic, and payments are simulated.
+
+
 [Deployment](docs/deployment.md) · [Seed and demo setup](docs/premium-demo.md) · [Controlled data refresh](docs/controlled-demo-reset.md) · [Engineering progress](PROGRESS.md)
 
 All rights reserved. No open-source license has been established.
