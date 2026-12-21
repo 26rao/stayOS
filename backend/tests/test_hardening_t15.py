@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -24,6 +25,7 @@ from scripts.secret_scan import scan_tracked_files
 
 
 def _seed_hardening_fixture(SessionLocal):
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
     with SessionLocal() as session:
         session.execute(
             text(
@@ -59,8 +61,8 @@ def _seed_hardening_fixture(SessionLocal):
             hotel_id=hotel.id,
             guest_id=guest.id,
             room_id=room.id,
-            arrival_date=date(2026, 12, 12),
-            departure_date=date(2026, 12, 15),
+            arrival_date=today - timedelta(days=1),
+            departure_date=today + timedelta(days=2),
             guests_count=1,
             status="checked_in",
             nightly_rate_snapshot=300000,
@@ -252,7 +254,7 @@ def test_security_headers_redacted_logs_cors_rate_limits_and_csrf(
         assert ok_csrf.status_code == 201
 
         # Rate limits across public, auth, and AI buckets return 429 + Retry-After
-        arrival = datetime.now(timezone.utc).date() + timedelta(days=2)
+        arrival = datetime.now(ZoneInfo("Asia/Kolkata")).date() + timedelta(days=2)
         departure = arrival + timedelta(days=2)
         avail_url = f"/api/v1/public/hardening-demo/availability?arrival={arrival}&departure={departure}&guests=1"
         assert client.get(avail_url).status_code == 200
